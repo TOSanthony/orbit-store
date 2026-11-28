@@ -30,8 +30,6 @@ export interface CollectionState {
 const rank: Record<Job["status"], number> = {
   downloading: 0,
   verifying: 1,
-  inspecting: 1,
-  extracting: 1,
   queued: 2,
   retrying: 3,
   paused: 4,
@@ -42,8 +40,6 @@ const rank: Record<Job["status"], number> = {
 const labels: Record<Job["status"], string> = {
   downloading: /* i18n */ "Downloading",
   verifying: /* i18n */ "Verifying",
-  inspecting: /* i18n */ "Inspecting archive",
-  extracting: /* i18n */ "Extracting",
   queued: /* i18n */ "Queued",
   retrying: /* i18n */ "Retrying",
   paused: /* i18n */ "Paused",
