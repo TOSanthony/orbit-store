@@ -92,6 +92,13 @@ jobs:
           sudo chown -R "$USER":"$USER" app || true
           sha256sum app/dist/PPSA99177.ffpkg | tee app/dist/PPSA99177.ffpkg.sha256
 
+      - name: Build real .pkg (ps5-dump-forge)
+        run: |
+          docker run --rm --cpus 2 --memory 6g -v "$PWD:/work" -w /work/app \
+            -e BUILD_JOBS=2 orbit-app-build:0.1 make pkg
+          sudo chown -R "$USER":"$USER" app || true
+          sha256sum app/dist/PPSA99177.pkg | tee app/dist/PPSA99177.pkg.sha256
+
       - uses: actions/upload-artifact@v4
         with:
           name: orbit-store
@@ -101,6 +108,8 @@ jobs:
             build/orbit_store.elf.sha256
             app/dist/PPSA99177.ffpkg
             app/dist/PPSA99177.ffpkg.sha256
+            app/dist/PPSA99177.pkg
+            app/dist/PPSA99177.pkg.sha256
 
       - name: Publish release and update feeds
         if: ${{ github.event_name == 'push' || inputs.publish }}
@@ -109,10 +118,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          cp build/orbit_store.elf build/orbit_store.elf.sha256 app/dist/PPSA99177.ffpkg app/dist/PPSA99177.ffpkg.sha256 release/
+          cp build/orbit_store.elf build/orbit_store.elf.sha256 \
+            app/dist/PPSA99177.ffpkg app/dist/PPSA99177.ffpkg.sha256 \
+            app/dist/PPSA99177.pkg app/dist/PPSA99177.pkg.sha256 release/
           # The assets first: the feeds must only point at files that are live.
           gh release create "v$ORBIT_V" release/orbit_store.elf release/orbit_store.elf.sha256 \
             release/PPSA99177.ffpkg release/PPSA99177.ffpkg.sha256 \
+            release/PPSA99177.pkg release/PPSA99177.pkg.sha256 \
             --target "$GITHUB_SHA" --title "Orbit $ORBIT_V" \
             --notes "Orbit service $ORBIT_V and TV app $TV_V, built from commit $GITHUB_SHA. The source for these binaries is this tag's source archive (GPL-3.0-or-later)."
           python3 tools/make-update-feeds.py --repo "$GITHUB_REPOSITORY" --version "$ORBIT_V" --tv-version "$TV_V" \

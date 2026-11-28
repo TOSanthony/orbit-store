@@ -322,8 +322,8 @@ if [[ $format == ffpfsc || $format == all ]]; then
     "$mkpfs" pack folder --no-adjust-output-file-extension \
         --version PS5 --verify "$app" "$dist/$title_id.ffpfsc"
 fi
-# Not part of "all": unlike UFS2Tool/MkPFS, ps5-dump-forge has no public
-# release to auto-fetch, so this stays opt-in (PS5_DUMP_FORGE must be set).
+# Not part of "all": kept separate so "make packages"/"All" doesn't grow a
+# new default output without being asked.
 if [[ $format == pkg ]]; then
     dumpforge=$(bash "$root/tools/setup-packaging-dependencies.sh" pkg)
     rm -f -- "$dist/$title_id.pkg"
