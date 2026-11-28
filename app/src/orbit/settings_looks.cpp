@@ -575,19 +575,6 @@ xb::List SettingsScreen::rows_of(const std::vector<XbEntry> &entries) const
                                      "open it again from your Games row. If version {running} still opens, "
                                      "restart your PS5.",
                                      {{"running", running}});
-            if (tv.installed == "none" && newer)
-                row.text += " " + tr("Orbit updates the TV app in /data/homebrew, and this copy is "
-                                     "somewhere else. Download release {version} from Orbit\xE2\x80\x99s "
-                                     "GitHub releases and replace your copy yourself.",
-                                     {{"version", tv.latest_version}});
-            if (tv.installed == "folder")
-                row.text += " " + std::string(tr("This app is installed as the folder /data/homebrew/PPSA99177. Keep "
-                                                 "updating that copy yourself, or remove the folder so Orbit can "
-                                                 "install and update it."));
-            if (tv.installed == "blocked")
-                row.text += " " + std::string(tr("Something other than the TV app is at "
-                                                 "/data/homebrew/PPSA99177.ffpkg. Move it away to install updates "
-                                                 "here."));
             row.detail = error_for({Setting::tv_check, Setting::tv_install});
             if (row.detail.empty() && !tv.error.empty())
                 row.detail = tr(std::string_view(tv.error));
@@ -897,13 +884,13 @@ std::vector<xb::MenuItem> SettingsScreen::crossbar_menu(xb::MenuFoot *foot) cons
         const int wait = wait_for(tv.retry_at);
         const int check_wait = std::max(wait, wait_for(tv.check_after));
         const bool disabled = (result.busy && (result.setting == Setting::tv_check || result.setting == Setting::tv_install)) || tv.busy;
-        if (newer && !waiting && (tv.installed == "orbit" || tv.installed == "manual"))
+        if (newer && !waiting)
         {
             const bool installing = tv.busy && tv.phase != "checking";
             xb::MenuItem install = xb::action(icons::Icon::update,
                                               installing                 ? tr("Installing\xE2\x80\xA6")
                                               : tv.installed == "orbit" ? tr("Update TV app")
-                                                                        : tr("Replace with this release"),
+                                                                        : tr("Install on this PS5"),
                                               !disabled && wait == 0 && check_fresh(tv.checked_at, unix_seconds()));
             install.value = tv.latest_version + " \xC2\xB7 " + format_bytes(tv.size);
             items.push_back(install);
@@ -1088,15 +1075,6 @@ xb::Band SettingsScreen::crossbar_band() const
                              "you can resume your downloads from Downloads.");
         band.buttons = {tr("Restart now"), tr("Not now")};
     }
-    else if (confirm_replace_)
-    {
-        band.title = tr("Replace your copy?");
-        band.body = tr("The TV app in /data/homebrew is a copy you placed yourself. Orbit "
-                       "replaces it with release {version}. This app keeps running until you "
-                       "close it.",
-                       {{"version", state.tv_app.latest_version}});
-        band.buttons = {tr("Replace"), tr("Keep my copy")};
-    }
     band.focus = xb_band_;
     return band;
 }
@@ -1104,7 +1082,7 @@ xb::Band SettingsScreen::crossbar_band() const
 bool SettingsScreen::crossbar_band_open() const
 {
     const Restart restart = ctx_.store.state().restart;
-    return restart == Restart::stopping || restart == Restart::starting || confirm_restart_ || confirm_replace_;
+    return restart == Restart::stopping || restart == Restart::starting || confirm_restart_;
 }
 
 void SettingsScreen::act(Kind kind, int index, Intent &intent, Feedback &feedback)
@@ -1131,11 +1109,11 @@ void SettingsScreen::band_input(const InputFrame &input, Intent &intent, Feedbac
     }
     else if (count > 0 && (input.is_pressed(Action::back) || (input.is_pressed(Action::confirm) && xb_band_ == 1)))
     {
-        act(confirm_restart_ ? Kind::restart_cancel : Kind::tv_keep, 0, intent, feedback);
+        act(Kind::restart_cancel, 0, intent, feedback);
         feedback.play(hui::audio::Cue::modal_close);
     }
     else if (count > 0 && input.is_pressed(Action::confirm))
-        act(confirm_restart_ ? Kind::restart_confirm : Kind::tv_replace, confirm_restart_ ? 0 : 1, intent, feedback);
+        act(Kind::restart_confirm, 0, intent, feedback);
     else if (input.is_pressed(Action::back) || input.is_pressed(Action::confirm))
         refuse(feedback, input);
 }
@@ -1159,13 +1137,8 @@ void SettingsScreen::menu_choose(int chosen, Intent &intent, Feedback &feedback)
         const std::vector<xb::MenuItem> items = crossbar_menu();
         if (chosen == static_cast<int>(items.size()) - 1)
             act(Kind::tv_check, 0, intent, feedback);
-        else if (state.tv_app.installed == "orbit")
-            act(Kind::tv_install, 0, intent, feedback);
         else
-        {
-            act(Kind::tv_replace, 0, intent, feedback);
-            xb_band_ = 1; // Keep my copy, as Store focuses it
-        }
+            act(Kind::tv_install, 0, intent, feedback);
         break;
     }
     case 3:
@@ -1411,7 +1384,6 @@ void SettingsScreen::open_section(Section section)
 {
     section_ = section;
     confirm_restart_ = false;
-    confirm_replace_ = false;
     error_.clear();
     error_setting_ = Setting::none;
     load_draft();

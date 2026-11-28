@@ -603,8 +603,6 @@ std::string update_body(const Client::UpdateRequest &request)
         body += ",\"automatic\":true";
     if (request.confirmed)
         body += ",\"confirmed\":true";
-    if (request.replace)
-        body += ",\"replace\":true";
     body += "}";
     return body;
 }

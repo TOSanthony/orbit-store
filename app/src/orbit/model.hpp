@@ -540,7 +540,7 @@ struct ServiceUpdate
 struct TvAppStatus
 {
     bool available = false;
-    std::string installed; // none, orbit, manual, folder or blocked
+    std::string installed; // none or orbit
     std::string installed_version;
     std::string latest_version;
     std::string checksum;
@@ -548,7 +548,7 @@ struct TvAppStatus
     std::string phase; // idle checking checked downloading verifying installing installed error
     std::string error;
     bool busy = false;
-    bool update_available = false; // a newer release than Orbit's copy in /data/homebrew
+    bool update_available = false; // a newer release than the version Orbit last installed
     double received = 0.0;
     double retry_at = 0.0;
     double checked_at = 0.0;

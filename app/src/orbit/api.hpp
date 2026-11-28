@@ -170,7 +170,6 @@ class Client
         std::string checksum;
         bool automatic = false; // a check on opening, sharing the console's cooldown
         bool confirmed = false; // stop
-        bool replace = false;   // install over a copy the owner placed (TV app only)
     };
     Result<ServiceUpdate> service_update();
     // How many installed games have a patch waiting. An older service answers 404.

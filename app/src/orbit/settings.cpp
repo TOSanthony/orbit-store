@@ -338,7 +338,6 @@ void SettingsScreen::open(Section section, bool content)
     section_ = section;
     in_content_ = false;
     confirm_restart_ = false;
-    confirm_replace_ = false;
     error_.clear();
     error_setting_ = Setting::none;
     age_ = 0.0f;
@@ -1080,7 +1079,6 @@ void SettingsScreen::build_updates(Pane &pane) const
         const int check_wait = std::max(wait, seconds_until(tv.check_after));
         const bool fresh = check_fresh(tv.checked_at, now);
         const bool disabled = tv_sending || tv.busy;
-        const bool installable = tv.installed == "orbit";
         std::vector<Pane::Button> row;
         row.push_back({Kind::tv_check,
                        tv.phase == "checking" ? tr("Checking\xE2\x80\xA6")
@@ -1088,18 +1086,16 @@ void SettingsScreen::build_updates(Pane &pane) const
                                              {{"seconds", std::to_string(check_wait)}})
                                               : tr("Check for updates"),
                        ui::ButtonKind::secondary, !disabled && check_wait == 0});
-        // Orbit updates the copy in /data/homebrew: its own, or one the owner
-        // placed (after confirming). With none there, this app runs from
-        // somewhere else, and installing would add a second copy.
-        if (tv_newer && !tv_waiting && (tv.installed == "orbit" || tv.installed == "manual"))
+        // The TV app installs as a real PS5 package: the system installer handles an
+        // upgrade over any existing copy of this title the same way it would for a game.
+        if (tv_newer && !tv_waiting)
         {
             const bool installing = tv.busy && tv.phase != "checking";
-            const char *label = installing    ? tr("Installing\xE2\x80\xA6")
-                                : installable ? tr("Update TV app")
-                                              : tr("Replace with this release");
-            row.push_back({installable ? Kind::tv_install : Kind::tv_replace, label,
-                           ui::ButtonKind::primary,
-                           !disabled && wait == 0 && fresh && !confirm_replace_});
+            const char *label = installing              ? tr("Installing\xE2\x80\xA6")
+                                : tv.installed == "orbit" ? tr("Update TV app")
+                                                          : tr("Install on this PS5");
+            row.push_back({Kind::tv_install, label, ui::ButtonKind::primary,
+                           !disabled && wait == 0 && fresh});
         }
         pane.buttons(row);
         std::string status;
@@ -1116,17 +1112,6 @@ void SettingsScreen::build_updates(Pane &pane) const
             status = tr("Check for updates again before installing.");
         if (!status.empty())
             pane.fine(status);
-        if (confirm_replace_)
-        {
-            pane.notice(tr("Replace your copy?"),
-                        tr("The TV app in /data/homebrew is a copy you placed yourself. Orbit "
-                           "replaces it with release {version}. This app keeps running until you "
-                           "close it.",
-                           {{"version", tv.latest_version}}));
-            pane.buttons({{Kind::tv_replace, tr("Replace"), ui::ButtonKind::primary,
-                           !disabled && wait == 0 && fresh, 1},
-                          {Kind::tv_keep, tr("Keep my copy")}});
-        }
         if (tv_waiting || (tv.phase == "installed" && tv_newer))
         {
             const std::string version = tv_waiting ? tv.installed_version : tv.latest_version;
@@ -1136,19 +1121,6 @@ void SettingsScreen::build_updates(Pane &pane) const
                            "restart your PS5.",
                            {{"running", running}}));
         }
-        if (tv.installed == "none" && tv_newer)
-            pane.notice({}, tr("Orbit updates the TV app in /data/homebrew, and this copy is "
-                               "somewhere else. Download release {version} from Orbit\xE2\x80\x99s "
-                               "GitHub releases and replace your copy yourself.",
-                               {{"version", tv.latest_version}}));
-        if (tv.installed == "folder")
-            pane.notice({}, tr("This app is installed as the folder /data/homebrew/PPSA99177. Keep "
-                            "updating that copy yourself, or remove the folder so Orbit can "
-                            "install and update it."));
-        if (tv.installed == "blocked")
-            pane.notice({}, tr("Something other than the TV app is at "
-                            "/data/homebrew/PPSA99177.ffpkg. Move it away to install updates "
-                            "here."));
         if (error_setting_ == Setting::tv_check || error_setting_ == Setting::tv_install)
             pane.error(error_);
         else
@@ -1819,26 +1791,7 @@ void SettingsScreen::activate(const Control &control, Intent &intent, Feedback &
         break;
     case Kind::tv_install:
         error_.clear();
-        ctx_.store.install_tv_app(state.tv_app.latest_version, state.tv_app.checksum, false);
-        break;
-    case Kind::tv_replace:
-        if (control.index == 0)
-        {
-            confirm_replace_ = true;
-            focus_kind_ = Kind::tv_replace;
-            focus_index_ = 1;
-            feedback.play(hui::audio::Cue::modal_open);
-        }
-        else
-        {
-            error_.clear();
-            ctx_.store.install_tv_app(state.tv_app.latest_version, state.tv_app.checksum, true);
-        }
-        break;
-    case Kind::tv_keep:
-        confirm_replace_ = false;
-        focus_kind_ = Kind::tv_check;
-        focus_index_ = 0;
+        ctx_.store.install_tv_app(state.tv_app.latest_version, state.tv_app.checksum);
         break;
     case Kind::service_check:
         error_.clear();
@@ -1909,9 +1862,6 @@ Intent SettingsScreen::update(const InputFrame &input, float dt, Feedback &feedb
                 break;
             case Setting::service_restart:
                 confirm_restart_ = false;
-                break;
-            case Setting::tv_install:
-                confirm_replace_ = false;
                 break;
             default:
                 break;
@@ -2049,7 +1999,6 @@ Intent SettingsScreen::update(const InputFrame &input, float dt, Feedback &feedb
                 {
                     section_ = static_cast<Section>(next);
                     confirm_restart_ = false;
-                    confirm_replace_ = false;
                     error_.clear();
                     error_setting_ = Setting::none;
                     load_draft();
@@ -2085,12 +2034,11 @@ Intent SettingsScreen::update(const InputFrame &input, float dt, Feedback &feedb
             int next = at;
             if (input.is_pressed(Action::back))
             {
-                if (confirm_restart_ || confirm_replace_)
+                if (confirm_restart_)
                 {
-                    focus_kind_ = confirm_restart_ ? Kind::service_restart : Kind::tv_check;
+                    focus_kind_ = Kind::service_restart;
                     focus_index_ = 0;
                     confirm_restart_ = false;
-                    confirm_replace_ = false;
                 }
                 else
                 {

@@ -682,11 +682,11 @@ TEST(Model, ParsesSettingsAndUpdateStatuses)
     EXPECT_TRUE(service.restart_required);
     EXPECT_EQ(service.saved_version, "0.6.1");
     EXPECT_EQ(service.phase, "saved");
-    ASSERT_TRUE(json::parse(R"({"available":true,"installed":"manual","installedVersion":"",
+    ASSERT_TRUE(json::parse(R"({"available":true,"installed":"orbit","installedVersion":"",
                                 "latestVersion":"1.1.0","size":71303168,"phase":"checked"})",
                             &value));
     const TvAppStatus tv = parse_tv_app(value);
-    EXPECT_EQ(tv.installed, "manual");
+    EXPECT_EQ(tv.installed, "orbit");
     EXPECT_EQ(tv.latest_version, "1.1.0");
     EXPECT_EQ(tv.size, 71303168.0);
     // Older Orbits without these endpoints read as empty.

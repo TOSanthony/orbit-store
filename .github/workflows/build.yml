@@ -128,7 +128,7 @@ jobs:
             --target "$GITHUB_SHA" --title "Orbit $ORBIT_V" \
             --notes "Orbit service $ORBIT_V and TV app $TV_V, built from commit $GITHUB_SHA. The source for these binaries is this tag's source archive (GPL-3.0-or-later)."
           python3 tools/make-update-feeds.py --repo "$GITHUB_REPOSITORY" --version "$ORBIT_V" --tv-version "$TV_V" \
-            --elf release/orbit_store.elf --ffpkg release/PPSA99177.ffpkg --out feeds-out
+            --elf release/orbit_store.elf --pkg release/PPSA99177.pkg --out feeds-out
           url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           rm -rf feeds && if git ls-remote --exit-code --heads "$url" "$UPDATE_BRANCH" >/dev/null 2>&1; then
             git clone --quiet --depth 1 --branch "$UPDATE_BRANCH" "$url" feeds

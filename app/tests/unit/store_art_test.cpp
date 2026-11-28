@@ -438,7 +438,7 @@ TEST(StoreSettings, InstallsTheCheckedReleases)
     Store store(transport);
     store.poll_once();
     store.tick();
-    store.install_tv_app("1.1.0", "abc", true);
+    store.install_tv_app("1.1.0", "abc");
     store.run_next_action();
     store.install_service_update("0.6.1", "def");
     store.run_next_action();
@@ -450,9 +450,7 @@ TEST(StoreSettings, InstallsTheCheckedReleases)
             bodies.push_back(request.path + " " + request.body);
     }
     ASSERT_EQ(bodies.size(), 2u);
-    EXPECT_EQ(
-        bodies[0],
-        R"(/api/v1/tv-app {"action":"install","version":"1.1.0","checksum":"abc","replace":true})");
+    EXPECT_EQ(bodies[0], R"(/api/v1/tv-app {"action":"install","version":"1.1.0","checksum":"abc"})");
     EXPECT_EQ(bodies[1],
               R"(/api/v1/updates {"action":"install","version":"0.6.1","checksum":"def"})");
     EXPECT_EQ(store.state().tv_app.installed_version, "1.1.0");

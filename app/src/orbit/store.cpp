@@ -459,9 +459,9 @@ void Store::check_tv_app()
     send_setting(Setting::tv_check);
 }
 
-void Store::install_tv_app(const std::string &version, const std::string &checksum, bool replace)
+void Store::install_tv_app(const std::string &version, const std::string &checksum)
 {
-    send_setting(Setting::tv_install, version, checksum, replace);
+    send_setting(Setting::tv_install, version, checksum);
 }
 
 void Store::want_settings(bool wanted)
@@ -1570,7 +1570,6 @@ void Store::run_setting(Command &command)
         request.action = command.setting == Setting::tv_check ? "check" : "install";
         request.version = command.a;
         request.checksum = command.b;
-        request.replace = command.flag;
         api::Result<TvAppStatus> result = client_.tv_app_action(request);
         error = result.error;
         break;

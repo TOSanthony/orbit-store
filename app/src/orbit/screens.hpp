@@ -1353,8 +1353,6 @@ class SettingsScreen final : public Screen
         game_updates_check,
         tv_check,
         tv_install,
-        tv_replace, // install over a copy the owner placed, after confirming
-        tv_keep,
         service_check,
         service_install,
         service_restart,
@@ -1515,9 +1513,8 @@ class SettingsScreen final : public Screen
     std::vector<std::string> draft_;
     bool draft_acknowledged_ = false;
     bool first_setup_ = false; // saving finishes setting up Orbit
-    // Updates: the confirmation steps.
+    // Updates: the confirmation step.
     bool confirm_restart_ = false;
-    bool confirm_replace_ = false;
     std::uint64_t setting_serial_ = 0;
     std::string error_;
     Setting error_setting_ = Setting::none;
