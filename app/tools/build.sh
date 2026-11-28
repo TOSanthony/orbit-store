@@ -10,8 +10,8 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 format=${1:-Folder}
 format=${format,,}
-case "$format" in folder|ffpkg|ffpfsc|all) ;; *)
-    echo "usage: tools/build.sh [Folder|Ffpkg|Ffpfsc|All]" >&2
+case "$format" in folder|ffpkg|ffpfsc|pkg|all) ;; *)
+    echo "usage: tools/build.sh [Folder|Ffpkg|Ffpfsc|Pkg|All]" >&2
     exit 2
 esac
 
@@ -322,8 +322,17 @@ if [[ $format == ffpfsc || $format == all ]]; then
     "$mkpfs" pack folder --no-adjust-output-file-extension \
         --version PS5 --verify "$app" "$dist/$title_id.ffpfsc"
 fi
+# Not part of "all": unlike UFS2Tool/MkPFS, ps5-dump-forge has no public
+# release to auto-fetch, so this stays opt-in (PS5_DUMP_FORGE must be set).
+if [[ $format == pkg ]]; then
+    dumpforge=$(bash "$root/tools/setup-packaging-dependencies.sh" pkg)
+    rm -f -- "$dist/$title_id.pkg"
+    "$dumpforge" convert "$app" --to pkg -o "$dist/$title_id.pkg"
+    [[ -f $dist/$title_id.pkg ]] || { echo "ps5-dump-forge did not produce $title_id.pkg" >&2; exit 2; }
+fi
 
 printf 'Build complete.\nApp folder: %s\n' "$app"
 printf 'Folder ZIP: %s\n' "$dist/$title_id.zip"
 [[ $format != ffpkg && $format != all ]] || printf 'FFPKG:     %s\n' "$dist/$title_id.ffpkg"
 [[ $format != ffpfsc && $format != all ]] || printf 'FFPFSC:    %s\n' "$dist/$title_id.ffpfsc"
+[[ $format != pkg ]] || printf 'PKG:       %s\n' "$dist/$title_id.pkg"

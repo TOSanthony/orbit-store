@@ -4,6 +4,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Fetches UFS2Tool or MkPFS into the ignored cache without a global install.
+# For a real .pkg, Orbit Store uses "ps5-dump-forge" (its CLI side, not the
+# bundled GUI): unlike UFS2Tool/MkPFS it has no public, auto-fetchable
+# source, so it is never downloaded here. Point PS5_DUMP_FORGE at your own
+# copy of the "ps5-dump-forge" binary (see BUILDING.md).
 
 set -euo pipefail
 
@@ -11,6 +15,21 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 kind=${1:-}
 
 case "$kind" in
+    pkg)
+        tool=${PS5_DUMP_FORGE:-}
+        if [[ -z $tool ]]; then
+            echo "PS5_DUMP_FORGE is not set. 'make pkg' builds a real .pkg with the" >&2
+            echo "ps5-dump-forge CLI, which (unlike UFS2Tool/MkPFS) has no public release to" >&2
+            echo "fetch automatically: point PS5_DUMP_FORGE at your own 'ps5-dump-forge'" >&2
+            echo "binary (see BUILDING.md)." >&2
+            exit 2
+        fi
+        [[ -x $tool ]] || {
+            echo "PS5_DUMP_FORGE=$tool is not an executable file" >&2
+            exit 2
+        }
+        printf '%s\n' "$tool"
+        ;;
     ffpkg)
         for command in dotnet git; do
             command -v "$command" >/dev/null || {
@@ -118,7 +137,7 @@ case "$kind" in
         printf '%s\n' "$runner"
         ;;
     *)
-        echo "usage: tools/setup-packaging-dependencies.sh <ffpkg|ffpfsc>" >&2
+        echo "usage: tools/setup-packaging-dependencies.sh <pkg|ffpkg|ffpfsc>" >&2
         exit 2
         ;;
 esac

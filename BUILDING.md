@@ -42,6 +42,8 @@ docker run --rm --cpus 2 --memory 6g -v "$PWD:/work" -w /work/app orbit-app-buil
 
 Outputs are `app/dist/PPSA99177.ffpkg`, the unpacked app folder and its ZIP. The verification command extracts the actual FFPKG and compares its bundled ELF, version, executable and metadata with the build inputs. In an unpacked source archive without Git metadata, verification uses the commit in the adjacent source bundle's `SOURCES.json` (or pass `ORBIT_SOURCE_COMMIT` explicitly).
 
+For a real `.pkg` (installable with etaHEN's built-in Custom Pkg Installer, instead of ShadowMountPlus picking up the FFPKG), run `make pkg` in `app/` instead of `make ffpkg`. This needs the `ps5-dump-forge` CLI, set with `PS5_DUMP_FORGE=/path/to/ps5-dump-forge`. Unlike UFS2Tool/MkPFS, that tool has no public release this build can fetch on its own — you supply your own copy. It builds `app/dist/PPSA99177.pkg` with `ps5-dump-forge convert <app folder> --to pkg`. This is a local, opt-in target: the published GitHub Actions release still only builds and publishes the FFPKG.
+
 The app uses pinned ps5-opengl 1.0.0, PS5 SDK v0.42, PacBrew's libwebp 1.4.0 and the LLVM runtime libraries listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Build tooling, dependency hashes and runtime shim source are included. See [app/README.md](app/README.md) and [SOURCE-BUNDLE.md](SOURCE-BUNDLE.md) for component rebuild instructions.
 
 ## Interface languages

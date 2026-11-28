@@ -45,7 +45,7 @@ RUNTIME_INPUTS := tools/rebuild-libc.sh tools/build-host-tools.sh tools/ninja-bu
 	$(wildcard tooling/native/*.cpp tooling/native/*.hpp) \
 	$(wildcard tooling/native/runtime/*.txt)
 
-.PHONY: provider-dialog app ffpkg ffpfsc packages deps opengl libc payload-stage preview test fonts clean distclean help
+.PHONY: provider-dialog app ffpkg ffpfsc pkg packages deps opengl libc payload-stage preview test fonts clean distclean help
 
 app: $(RUNTIME) opengl provider-dialog payload-stage
 	@printf '%s\n' '==> [app] Compiling, linking, signing and assembling the app folder'
@@ -58,6 +58,13 @@ ffpkg: $(RUNTIME) opengl provider-dialog payload-stage
 ffpfsc: $(RUNTIME) opengl provider-dialog payload-stage
 	@printf '%s\n' '==> [ffpfsc] Building the app folder and its compressed image'
 	@bash tools/build.sh Ffpfsc
+
+# Requires PS5_DUMP_FORGE (path to your own ps5-dump-forge binary): unlike
+# ffpkg/ffpfsc's tools, it has no public release to fetch automatically.
+# See BUILDING.md.
+pkg: $(RUNTIME) opengl provider-dialog payload-stage
+	@printf '%s\n' '==> [pkg] Building the app folder and a real .pkg (ps5-dump-forge)'
+	@bash tools/build.sh Pkg
 
 packages: $(RUNTIME) opengl provider-dialog payload-stage
 	@bash tools/build.sh All
@@ -107,6 +114,7 @@ help:
 	@printf '%s\n' \
 	  'make            Build the PS5 app folder in dist/PPSA99177' \
 	  'make ffpkg      Also build dist/PPSA99177.ffpkg (ShadowMountPlus image)' \
+	  'make pkg        Also build dist/PPSA99177.pkg (needs PS5_DUMP_FORGE, see BUILDING.md)' \
 	  'make preview    Render every screen on this machine to PNG' \
 	  'make test       Host unit tests (sanitizers on)' \
 	  'make fonts      Rebake the Inter SDF fonts'
