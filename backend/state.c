@@ -423,12 +423,15 @@ int state_load(void) {
 #undef R
         /* A job saved by the old archive/exFAT pipeline (compression, a
          * password, an inspection result) cannot be restored here: this
-         * build only ever downloads a real .pkg. */
+         * build only ever downloads a real .pkg. Drop just this job rather
+         * than the whole saved state: an old entry is not corruption, and
+         * must not keep the console from starting. */
         if (cJSON_GetObjectItemCaseSensitive(x, "archivePassword") ||
             cJSON_GetObjectItemCaseSensitive(x, "archiveReady") ||
             cJSON_GetObjectItemCaseSensitive(x, "archiveKept") ||
             cJSON_GetObjectItemCaseSensitive(x, "inspectedBytes")) {
-            cJSON_Delete(o); return -1;
+            orbit.job_count--;
+            continue;
         }
         if (strchr(j->output, '/') || !strcmp(j->output, "..")) { cJSON_Delete(o); return -1; }
         const char *delivery = json_text(x, "delivery");
