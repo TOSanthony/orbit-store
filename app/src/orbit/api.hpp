@@ -89,7 +89,7 @@ class Client
                                         bool torbox = false);
     // pause, resume, retry, cancel or remove; the value is the updated queue.
     Result<std::vector<Job>> job_action(std::string_view job_id, std::string_view action,
-                                        bool delete_partial = false, std::string_view password = {});
+                                        bool delete_partial = false);
     // Removes finished ("complete") or cancelled entries from history at once; the reply is the queue.
     Result<std::vector<Job>> clear_history(std::string_view status);
     // Catalogue artwork through the backend (GET /api/v1/art/<gameId>/<kind>).
@@ -124,11 +124,10 @@ class Client
     Result<FileListing> files_list(const std::string &storage_id, const std::string &path);
     struct FileRequest
     {
-        std::string action; // folder, rename, delete, copy, move, unpack, install, measure, pause, resume, cancel, password
+        std::string action; // folder, rename, delete, copy, move, install, measure, pause, resume, cancel
         std::string storage_id, path, name;
         std::string to_storage_id, to_path;
-        std::string id;       // the operation, for pause, resume, cancel and password
-        std::string password; // never logged
+        std::string id; // the operation, for pause, resume and cancel
     };
     // The operation after the request, or none.
     Result<FileOperation> files_status();
@@ -142,7 +141,6 @@ class Client
     // The drive new downloads start with; empty lets the app choose. The value
     // is the saved choice. A 404 means this Orbit is too old to save one.
     Result<std::string> set_preferred_storage(std::string_view storage_id);
-    Result<bool> set_delete_archives(bool enabled);
     // Keeps the TV app background (a preset id) in the service. A 404 means an older Orbit.
     Result<bool> set_sounds_off(bool off); // 404: an older Orbit
     Result<int> set_sound_volume(int percent); // 404: an older Orbit

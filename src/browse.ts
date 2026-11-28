@@ -111,8 +111,7 @@ export function browseGames(
     const releases = game.releases.filter((r) => {
       if (filters.platform && gamePlatform(r) !== filters.platform) return false;
       if (filters.source.length && !filters.source.includes(r.sourceId)) return false;
-      if (filters.format.length && !filters.format.some((f) => r.format === f || r.compression?.toUpperCase() === f.toUpperCase()))
-        return false;
+      if (filters.format.length && !filters.format.includes(r.format)) return false;
       if (filters.region && (r.region || "unknown") !== filters.region) return false;
       const gb = r.sizeBytes / 1e9;
       return (

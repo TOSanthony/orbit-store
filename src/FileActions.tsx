@@ -13,7 +13,6 @@ export const fileTypeName = (entry: FileEntry) =>
     {
       folder: /* i18n */ "Folder",
       game: /* i18n */ "Game folder",
-      archive: /* i18n */ "Archive",
       package: /* i18n */ "Package",
       image: /* i18n */ "Game image",
       file: /* i18n */ "File",
@@ -22,7 +21,6 @@ export const fileTypeName = (entry: FileEntry) =>
 export const fileGlyph: Record<FileEntry["type"], GlyphName> = {
   folder: "folder",
   game: "ps",
-  archive: "archive",
   package: "box",
   image: "layers",
   file: "list",
@@ -66,7 +64,7 @@ export interface FileAction {
   disabled?: boolean;
   run: () => void;
 }
-// An entry's actions, the way in first: Open, Unpack here or Install on PS5.
+// An entry's actions, the way in first: Open or Install on PS5.
 export function fileActions(files: FilesModel, entry: FileEntry, consoleBrowser: boolean, report: (message: string) => void): FileAction[] {
   const busy = files.running || files.submitting;
   const writable = !entry.locked;
@@ -76,8 +74,6 @@ export function fileActions(files: FilesModel, entry: FileEntry, consoleBrowser:
     void files.run(action, { path: files.pathOf(entry), ...fields }).catch((e) => report((e as Error).message));
   const list: FileAction[] = [];
   if (entry.folder) list.push({ key: "open", label: t("Open"), glyph: "next", primary: true, run: () => files.open(files.storageId, files.pathOf(entry)) });
-  if (entry.type === "archive")
-    list.push({ key: "unpack", label: t("Unpack here"), glyph: "archive", primary: true, disabled: busy || written, run: () => go("unpack") });
   if (["package", "image", "game"].includes(entry.type))
     list.push({ key: "install", label: t("Install on PS5"), glyph: "down", primary: !entry.folder, disabled: busy || written || entry.locked === "install", run: () => go("install") });
   if (!entry.folder && !consoleBrowser)
@@ -120,7 +116,6 @@ const outcomes = {
   copy: { running: /* i18n */ "Copying {title}", completed: /* i18n */ "Copied {title}", cancelled: /* i18n */ "Copy cancelled: {title}", failed: /* i18n */ "Copy failed: {title}" },
   move: { running: /* i18n */ "Moving {title}", completed: /* i18n */ "Moved {title}", cancelled: /* i18n */ "Move cancelled: {title}", failed: /* i18n */ "Move failed: {title}" },
   delete: { running: /* i18n */ "Deleting {title}", completed: /* i18n */ "Deleted {title}", cancelled: /* i18n */ "Delete cancelled: {title}", failed: /* i18n */ "Delete failed: {title}" },
-  unpack: { running: /* i18n */ "Unpacking {title}", completed: /* i18n */ "Unpacked {title}", cancelled: /* i18n */ "Unpack cancelled: {title}", failed: /* i18n */ "Unpack failed: {title}" },
   install: { running: /* i18n */ "Installing {title}", completed: /* i18n */ "Installed {title}", cancelled: /* i18n */ "Install cancelled: {title}", failed: /* i18n */ "Install failed: {title}" },
   measure: { running: /* i18n */ "Measuring {title}", completed: /* i18n */ "Measured {title}", cancelled: /* i18n */ "Measuring cancelled: {title}", failed: /* i18n */ "Measuring failed: {title}" },
 };
@@ -132,7 +127,6 @@ const percent = (value: number) => formatNumber(value / 100, { style: "percent",
 export const operationPercent = (o: FileOperation) => (o.totalBytes ? Math.min(100, (100 * o.processedBytes) / o.totalBytes) : 0);
 export function operationLine(o: FileOperation) {
   if (o.state === "measuring") return t("Measuring…");
-  if (o.state === "password") return t("This archive needs a password.");
   if (o.state === "paused") return `${t("Paused")} · ${bytes(o.processedBytes)} / ${bytes(o.totalBytes)}`;
   if (o.state === "complete") return o.action === "measure" && o.sizeBytes !== null ? bytes(o.sizeBytes) : `${bytes(o.processedBytes)} · ${t("Complete")}`;
   if (o.state === "cancelled") return t("Operation stopped");
@@ -145,7 +139,7 @@ export function activityLine(files: FilesModel) {
   const o = files.activity;
   if (!o) return "";
   if (["complete", "failed", "cancelled"].includes(o.state)) return operationTitle(o);
-  return `${operationTitle(o)} · ${o.state === "password" ? t("Needs a password") : o.state === "paused" ? t("Paused") : percent(operationPercent(o))}`;
+  return `${operationTitle(o)} · ${o.state === "paused" ? t("Paused") : percent(operationPercent(o))}`;
 }
 // The running or last operation in a dialog: its progress, Pause, Cancel and Hide.
 function FileActivity({ files, drives, report }: { files: FilesModel; drives: Storage[]; report: (message: string) => void }) {
@@ -167,7 +161,7 @@ function FileActivity({ files, drives, report }: { files: FilesModel; drives: St
         )}
       </p>
       <p>{operationLine(o)}</p>
-      {!terminal && o.state !== "password" && (
+      {!terminal && (
         <>
           <progress max={100} value={operationPercent(o)} aria-label={t("File operation progress")} />
           <div className="transfer-meta">
@@ -182,12 +176,7 @@ function FileActivity({ files, drives, report }: { files: FilesModel; drives: St
         </p>
       )}
       <div className="dialog-actions">
-        {o.state === "password" && (
-          <button className="primary" onClick={() => files.setDialog({ kind: "password" })}>
-            {t("Enter password")}
-          </button>
-        )}
-        {!terminal && ["copy", "move"].includes(o.action) && o.state !== "password" && (
+        {!terminal && ["copy", "move"].includes(o.action) && (
           <button disabled={files.submitting} onClick={() => act(o.state === "paused" ? "resume" : "pause")}>
             {o.state === "paused" ? t("Resume") : t("Pause")}
           </button>
@@ -242,7 +231,7 @@ export function FileClip({ files, report, className = "notice" }: { files: Files
   );
 }
 
-// Rename, New folder, Delete and the archive password: the same in every look.
+// Rename, New folder and Delete: the same in every look.
 export function FileDialogs({ files, drives }: { files: FilesModel; drives: Storage[] }) {
   const dialog = files.dialog;
   const [report, setReport] = useState("");
@@ -276,7 +265,7 @@ export function FileDialogs({ files, drives }: { files: FilesModel; drives: Stor
   return (
     <Modal
       title={
-        dialog.kind === "rename" ? t("Rename") : dialog.kind === "folder" ? t("New folder") : dialog.kind === "delete" ? t("Delete") : t("Archive password")
+        dialog.kind === "rename" ? t("Rename") : dialog.kind === "folder" ? t("New folder") : t("Delete")
       }
       close={close}
     >
@@ -295,18 +284,13 @@ export function FileDialogs({ files, drives }: { files: FilesModel; drives: Stor
           <h1>
             {dialog.kind === "rename"
               ? t("Rename {name}", { name: dialog.entry.name })
-              : dialog.kind === "folder"
-                ? t("New folder")
-                : t("This archive needs a password")}
+              : t("New folder")}
           </h1>
-          {dialog.kind === "password" && (
-            <p>{t("Orbit tried the passwords it knows. Enter the archive's password to unpack it.")}</p>
-          )}
           <label className="field">
-            {dialog.kind === "password" ? t("Password") : t("Name")}
+            {t("Name")}
             <input
               data-initial-focus
-              type={dialog.kind === "password" ? "password" : "text"}
+              type="text"
               value={value}
               autoComplete="off"
               spellCheck={false}
@@ -329,12 +313,10 @@ export function FileDialogs({ files, drives }: { files: FilesModel; drives: Stor
               ? submit("delete", { path: files.pathOf(dialog.entry) })
               : dialog.kind === "rename"
                 ? submit("rename", { path: files.pathOf(dialog.entry), name: value.trim() })
-                : dialog.kind === "folder"
-                  ? submit("folder", { name: value.trim() })
-                  : submit("password", { id: files.operation?.id, password: value })
+                : submit("folder", { name: value.trim() })
           }
         >
-          {dialog.kind === "delete" ? t("Delete") : dialog.kind === "rename" ? t("Rename") : dialog.kind === "folder" ? t("Create folder") : t("Unpack")}
+          {dialog.kind === "delete" ? t("Delete") : dialog.kind === "rename" ? t("Rename") : t("Create folder")}
         </button>
         <button disabled={files.submitting} onClick={close}>
           {t("Back")}

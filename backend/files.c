@@ -3,7 +3,7 @@
  * name at a time without following links and never leave the drive's device.
  * Names starting with a dot (Orbit's own .orbit- files among them) and the
  * console's system folders are hidden and can't be reached. A new folder and
- * a rename happen at once; copying, moving, deleting, unpacking, installing
+ * a rename happen at once; copying, moving, deleting, installing
  * and measuring run one at a time on their own thread. Copies are written in
  * a private staging folder and appear only when complete, and nothing is ever
  * replaced. What a download, a transfer from a computer, the installer,
@@ -47,8 +47,7 @@ typedef struct {
     double speed, sampled_at;
     int64_t sampled;
     char error[256];
-    char password[129];
-    bool password_given, final_phase; /* final_phase: a move removing its originals */
+    bool final_phase; /* final_phase: a move removing its originals */
     atomic_bool pause, cancel;
 } Operation;
 typedef struct {
@@ -162,7 +161,6 @@ static const char *extension(const char *name) {
 }
 static const char *file_type(const char *name) {
     const char *e = extension(name);
-    if (!strcasecmp(e, ".zip") || !strcasecmp(e, ".7z") || !strcasecmp(e, ".rar")) return "archive";
     if (!strcasecmp(e, ".pkg") || !strcasecmp(e, ".fpkg")) return "package";
     /* The images ShadowMount mounts, as the installer's check knows them (packages.c). */
     if (!strcasecmp(e, ".exfat") || !strcasecmp(e, ".ffpkg") || !strcasecmp(e, ".ffpfsc")) return "image";
@@ -857,87 +855,6 @@ static int run_measure(char *error, size_t cap) {
     }
     return rc;
 }
-static void unpacked(void *context, int64_t written) {
-    (void)context;
-    advance(written, true);
-}
-/* Waits for a password; false when stopped instead. */
-static bool password_wait(const char *message) {
-    pthread_mutex_lock(&lock);
-    copy_text(op.state, sizeof op.state, "password");
-    copy_text(op.error, sizeof op.error, message);
-    op.password_given = false;
-    op.speed = 0;
-    while (!op.password_given && !atomic_load(&op.cancel) && !stopping) pthread_cond_wait(&wake, &lock);
-    bool given = op.password_given;
-    if (given) {
-        copy_text(op.state, sizeof op.state, "running");
-        op.error[0] = 0;
-    }
-    pthread_mutex_unlock(&lock);
-    return given;
-}
-static int run_unpack(char *error, size_t cap) {
-    char parent[PATH_LIMIT], path[1100], folder[256];
-    const char *leaf;
-    split(op.path, parent, sizeof parent, &leaf);
-    absolute(&op.from, parent, path, sizeof path);
-    const char *e = extension(leaf);
-    const char *compression = !strcasecmp(e, ".zip") ? "zip" : !strcasecmp(e, ".7z") ? "7z" : "rar";
-    /* Several top-level entries go into one folder named after the archive. */
-    snprintf(folder, sizeof folder, "%.*s", (int)(strlen(leaf) - strlen(e)), leaf);
-    int dir = open_place(&op.from, parent);
-    if (dir < 0) {
-        copy_text(error, cap, "This drive or folder isn't there anymore.");
-        return -1;
-    }
-    sweep(dir, ".orbit-extract-" OPERATION_PREFIX, op.from.device);
-    int rc;
-    for (;;) {
-        pthread_mutex_lock(&lock);
-        char password[129];
-        copy_text(password, sizeof password, op.password_given ? op.password : "");
-        pthread_mutex_unlock(&lock);
-        Extraction x = {.dir = dir, .path = path, .archive = leaf, .job_id = op.id, .compression = compression,
-                        .password = *password ? password : NULL, .folder = folder, .expected = 0,
-                        .cancel = &op.cancel, .stop = &stop_flag, .progress = unpacked};
-        /* One extraction at a time on the console: wait for a download's. */
-        while (pthread_mutex_trylock(&extraction_mutex)) {
-            if (stopped()) {
-                close(dir);
-                return 1;
-            }
-            struct timespec wait = {.tv_sec = 0, .tv_nsec = 100000000};
-            nanosleep(&wait, NULL);
-        }
-        int64_t bytes = 0;
-        char format[12];
-        error[0] = 0;
-        rc = inspect_archive(&x, &bytes, format, error, cap);
-        if (!rc) {
-            set_total(bytes);
-            if (!space_for(dir, &op.from, bytes)) {
-                copy_text(error, cap, "There isn't enough free space on this drive for the archive's contents.");
-                rc = -1;
-            } else {
-                x.expected = bytes;
-                rc = extract_archive(&x, error, cap);
-            }
-        }
-        pthread_mutex_unlock(&extraction_mutex);
-        if (rc != -1 || !strstr(error, "assword")) break;
-        /* None of the passwords Orbit knows (or the one given) opened it. */
-        if (!password_wait(*password ? "That password didn't work. Try again." : "")) {
-            rc = 1;
-            break;
-        }
-    }
-    /* The extractor speaks of downloads; here the archive is simply kept. */
-    if (rc == -1 && (strstr(error, "download") || strstr(error, "Download")))
-        copy_text(error, cap, "The archive couldn't be unpacked. It may be damaged or use an unsupported format.");
-    close(dir);
-    return rc;
-}
 /* Hands the entry to the installer's receipts and follows them: packages
  * install, an image or game folder goes to ShadowMount. It can't be stopped
  * once the PS5 has it, so it isn't cancelled; Orbit stopping leaves it running. */
@@ -1009,12 +926,8 @@ static int run_install(char *error, size_t cap) {
 static bool in_homebrew(const char *folder) {
     return !strncmp(folder, "homebrew", 8) && (!folder[8] || folder[8] == '/');
 }
-/* After a copy, move or unpack: did a game land where a scan finds it? */
+/* After a copy or move: did a game land where a scan finds it? */
 static bool game_added(void) {
-    char parent[PATH_LIMIT];
-    const char *leaf;
-    split(op.path, parent, sizeof parent, &leaf);
-    if (!strcmp(op.action, "unpack")) return in_homebrew(parent);
     if (!in_homebrew(op.to_path)) return false;
     if (!strcmp(file_type(op.name), "image")) return true;
     int dir = open_place(&op.to, op.to_path);
@@ -1029,7 +942,6 @@ static void *run(void *unused) {
     if (!strcmp(op.action, "copy") || !strcmp(op.action, "move")) rc = run_copy(!strcmp(op.action, "move"), error, sizeof error);
     else if (!strcmp(op.action, "delete")) rc = run_delete(error, sizeof error);
     else if (!strcmp(op.action, "measure")) rc = run_measure(error, sizeof error);
-    else if (!strcmp(op.action, "unpack")) rc = run_unpack(error, sizeof error);
     else if (!strcmp(op.action, "install")) rc = run_install(error, sizeof error);
     if (!rc && strcmp(op.action, "delete") && strcmp(op.action, "measure") && strcmp(op.action, "install") && game_added())
         library_auto_scan();
@@ -1038,7 +950,6 @@ static void *run(void *unused) {
     copy_text(op.error, sizeof op.error, rc == -1 ? error : "");
     if (!rc && op.total > op.processed) op.processed = op.total;
     op.speed = 0;
-    memset(op.password, 0, sizeof op.password);
     if (strcmp(op.action, "measure")) storage_release();
     running = false;
     pthread_mutex_unlock(&lock);
@@ -1143,10 +1054,6 @@ static int start(const cJSON *input, const char *action, char *error, size_t cap
             return 409;
         }
     }
-    if (!strcmp(action, "unpack") && (folder || strcmp(file_type(e.leaf), "archive"))) {
-        copy_text(error, cap, "Choose a ZIP, 7z or RAR archive.");
-        return 400;
-    }
     if (!strcmp(action, "install") && (folder ? !game : strcmp(file_type(e.leaf), "package") && strcmp(file_type(e.leaf), "image"))) {
         copy_text(error, cap, "Choose a PKG file, game image or game folder.");
         return 400;
@@ -1160,9 +1067,8 @@ static int start(const cJSON *input, const char *action, char *error, size_t cap
     const char *reason = locked(&g, e.full);
     guards_free(&g);
     bool changes = !strcmp(action, "move") || !strcmp(action, "delete");
-    bool reads = !strcmp(action, "copy") || !strcmp(action, "unpack") || !strcmp(action, "install");
+    bool reads = !strcmp(action, "copy") || !strcmp(action, "install");
     if ((changes && *reason) || (reads && (!strcmp(reason, "busy") || !strcmp(reason, "download") || !strcmp(reason, "orbit"))) ||
-        (!strcmp(action, "unpack") && *reason) ||
         (!strcmp(action, "install") && !strcmp(reason, "install"))) {
         copy_text(error, cap, locked_text(reason));
         return 409;
@@ -1221,7 +1127,7 @@ static int start(const cJSON *input, const char *action, char *error, size_t cap
     pthread_mutex_unlock(&lock);
     return 202;
 }
-/* Pause, resume, cancel, and a password for an unpack that needs one. */
+/* Pause, resume and cancel a running copy or move. */
 static int control(const cJSON *input, const char *action, char *error, size_t cap) {
     pthread_mutex_lock(&lock);
     int code = 200;
@@ -1238,19 +1144,6 @@ static int control(const cJSON *input, const char *action, char *error, size_t c
         } else {
             atomic_store(&op.cancel, true);
             atomic_store(&op.pause, false);
-            pthread_cond_broadcast(&wake);
-        }
-    } else if (!strcmp(action, "password")) {
-        const char *password = json_text(input, "password");
-        if (strcmp(op.state, "password")) {
-            code = 409;
-            copy_text(error, cap, "This archive isn't waiting for a password.");
-        } else if (!*password || strlen(password) >= sizeof op.password) {
-            code = 400;
-            copy_text(error, cap, "Enter the archive's password.");
-        } else {
-            copy_text(op.password, sizeof op.password, password);
-            op.password_given = true;
             pthread_cond_broadcast(&wake);
         }
     } else if (strcmp(op.action, "copy") && strcmp(op.action, "move")) {
@@ -1345,11 +1238,11 @@ static int rename_entry(const cJSON *input, char *error, size_t cap) {
 }
 int files_action(const cJSON *input, char *error, size_t cap) {
     const char *action = json_text(input, "action");
-    if (!strcmp(action, "pause") || !strcmp(action, "resume") || !strcmp(action, "cancel") || !strcmp(action, "password"))
+    if (!strcmp(action, "pause") || !strcmp(action, "resume") || !strcmp(action, "cancel"))
         return control(input, action, error, cap);
     if (!strcmp(action, "measure")) return start(input, action, error, cap);
     bool mutation = !strcmp(action, "folder") || !strcmp(action, "rename") || !strcmp(action, "copy") ||
-        !strcmp(action, "move") || !strcmp(action, "delete") || !strcmp(action, "unpack") || !strcmp(action, "install");
+        !strcmp(action, "move") || !strcmp(action, "delete") || !strcmp(action, "install");
     if (mutation) {
         if (!storage_claim()) {
             copy_text(error, cap, "Wait for the current storage operation to finish, or pause active downloads first.");

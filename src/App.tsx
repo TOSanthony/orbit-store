@@ -22,7 +22,6 @@ import { DownloadConnections, DownloadLimit } from "./DownloadLimit";
 import { NotificationSettings } from "./NotificationSetting";
 import { DefaultDrive } from "./DefaultDrive";
 import { OrbitZeroSetting } from "./OrbitZeroSetting";
-import { ArchiveSetting } from "./ArchiveSetting";
 import { PackageSetting } from "./PackageSetting";
 import { Sources } from "./Sources";
 import { Pairing } from "./Pairing";
@@ -318,7 +317,7 @@ export default function App() {
   );
   const newlyAdded = useMemo(() => newlyAddedGames(storeGames), [storeGames]);
   const active = orbit.jobs.filter((j) =>
-    ["queued", "downloading", "retrying", "verifying", "inspecting", "extracting"].includes(j.status),
+    ["queued", "downloading", "retrying", "verifying"].includes(j.status),
   ).length;
   // Start with the first rail so the hero and highlighted tile agree.
   const focused =
@@ -594,7 +593,7 @@ export default function App() {
             ...Array.from(
               new Set(
                 catalogueGames.flatMap((g) =>
-                  g.releases.flatMap((r) => [r.format !== "Unknown" ? r.format : "", r.compression ? (r.compression === "7z" ? "7z" : r.compression.toUpperCase()) : ""].filter(Boolean)),
+                  g.releases.flatMap((r) => [r.format !== "Unknown" ? r.format : ""].filter(Boolean)),
                 ),
               ),
             ).map((value) => ({ value, label: value })),
@@ -824,12 +823,6 @@ export default function App() {
             <DownloadConnections value={orbit.system.downloadConnections} refresh={() => orbit.refresh()} />
           )}
           {orbit.system && <DownloadRetrySettings settings={orbit.system} refresh={() => orbit.refresh()} />}
-          {orbit.system && (
-            <ArchiveSetting
-              enabled={orbit.system.deleteArchives !== false}
-              refresh={() => orbit.refresh()}
-            />
-          )}
           {typeof orbit.system?.deletePackages === "boolean" && (
             <PackageSetting
               enabled={orbit.system.deletePackages}

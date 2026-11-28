@@ -1,6 +1,5 @@
 #include "orbit.h"
 #include "debrid.h"
-#include "extract.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -23,14 +22,10 @@ bool job_waiting(const Job *j) {
            !strcmp(j->status, "retrying");
 }
 bool job_active(const Job *j) {
-    return !strcmp(j->status, "downloading") || !strcmp(j->status, "verifying") ||
-           !strcmp(j->status, "extracting") || !strcmp(j->status, "inspecting");
+    return !strcmp(j->status, "downloading") || !strcmp(j->status, "verifying");
 }
-/* A compressed option needs room for the archive and its files together. */
 uint64_t job_space_needed(const Release *r) {
-    uint64_t size = r->size > 0 ? (uint64_t)r->size : 0;
-    uint64_t extra = r->compression[0] && r->extracted_size > 0 ? (uint64_t)r->extracted_size : 0;
-    return UINT64_MAX - size < extra ? UINT64_MAX : size + extra;
+    return r->size > 0 ? (uint64_t)r->size : 0;
 }
 static uint64_t download_remaining(const Job *j) {
     if (j->total <= 0 || j->received >= j->total) return 0;
@@ -54,13 +49,7 @@ static uint64_t download_remaining(const Job *j) {
     return present >= (uint64_t)j->total ? 0 : (uint64_t)j->total - present;
 }
 static uint64_t remaining(const Job *j) {
-    uint64_t left = download_remaining(j);
-    if (!j->release.compression[0]) return left;
-    int64_t expected = j->release.archive_unverified ? j->inspected_size : j->release.extracted_size;
-    uint64_t total = expected > 0 ? (uint64_t)expected : 0;
-    uint64_t staged = j->extracted > 0 ? (uint64_t)j->extracted : 0;
-    uint64_t files = staged >= total ? 0 : total - staged;
-    return UINT64_MAX - left < files ? UINT64_MAX : left + files;
+    return download_remaining(j);
 }
 uint64_t storage_pending_locked(const Storage *s, const Job *exclude) {
     uint64_t pending = 0;
@@ -106,21 +95,14 @@ int job_delete_partial_locked(Job *j, char *err, size_t cap) {
         copy_text(err, cap, "Reconnect the original drive before deleting the partial file.");
         return -1;
     }
-    char partial[192], path[540];
+    char partial[192];
     snprintf(partial, sizeof partial, "%s.part", j->filename);
-    snprintf(path, sizeof path, "%s/homebrew", j->root);
     int rc = unlinkat(dir, partial, 0), saved = errno;
-    /* An interrupted extraction leaves only Orbit's own staging folder. */
-    int staged = j->release.compression[0] ? extract_discard(dir, path, j->id) : 0;
     close(dir);
-    if ((rc && saved != ENOENT) || staged) {
+    if (rc && saved != ENOENT) {
         copy_text(err, cap, "Could not delete the partial file.");
         return -1;
     }
-    j->archive_ready = false;
-    j->inspected_size = 0;
-    j->inspected_format[0] = 0;
-    j->extracted = 0;
     j->received = 0;
     j->segmented = false;
     j->range_count = 0;
@@ -382,7 +364,6 @@ int job_create_captured_locked(const Release *r, const Storage *s, const char *e
 }
 bool job_can_refresh_link(const Job *j) {
     return j && (!strcmp(j->status, "paused") || !strcmp(j->status, "error")) &&
-        !j->archive_ready && !(j->release.compression[0] && j->received >= j->total) &&
         strcmp(j->delivery, "torbox") &&
         (!strcmp(j->release.source, "vikingfile") || !strcmp(j->release.source, "akirabox") ||
          !strcmp(j->release.source, "datanodes") || !strcmp(j->release.source, "1fichier")) &&
@@ -396,8 +377,7 @@ int job_refresh_link_locked(Job *j, const Release *r, const Storage *pin,
     if (!job_can_refresh_link(j) || !source_enabled_locked(&j->release) ||
         strcmp(j->release_id, r->id) || strcmp(j->release.source, r->source) ||
         strcmp(j->filename, r->filename) || strcmp(j->release.browser_url, r->browser_url) ||
-        j->total != r->size || strcmp(j->release.compression, r->compression) ||
-        j->release.extracted_size != r->extracted_size || j->release.archive_unverified != r->archive_unverified || !provider_capture_url(r, r->url)) {
+        j->total != r->size || !provider_capture_url(r, r->url)) {
         copy_text(err, cap, "This download changed. Open its download page again."); return 409;
     }
     if ((!etag[0] && !modified[0]) || (j->etag[0] ? strcmp(j->etag, etag) :
@@ -427,24 +407,6 @@ int job_refresh_link_locked(Job *j, const Release *r, const Storage *pin,
     if (state_save_locked()) { *j = previous; copy_text(err, cap, "Could not persist the queue."); return 503; }
     pthread_cond_broadcast(&orbit.changed);
     return 200;
-}
-int job_password_locked(Job *j, const char *password, char *err, size_t cap) {
-    if (!j->release.compression[0] || !j->archive_ready ||
-        (strcmp(j->status, "error") && strcmp(j->status, "paused"))) {
-        copy_text(err, cap, "Pause extraction or wait for it to finish before entering a password."); return 409;
-    }
-    if (!password || !*password || strlen(password) >= sizeof j->archive_password) {
-        copy_text(err, cap, "Enter an archive password of up to 128 bytes."); return 400;
-    }
-    for (const unsigned char *p = (const void *)password; *p; p++)
-        if (*p < 32 || *p == 127) {
-            copy_text(err, cap, "The archive password cannot contain control characters."); return 400;
-        }
-    Job previous = *j;
-    copy_text(j->archive_password, sizeof j->archive_password, password);
-    int code = job_action_locked(j, "retry", false, err, cap);
-    if (code != 200) *j = previous;
-    return code;
 }
 int job_action_locked(Job *j, const char *action, bool remove, char *err, size_t cap) {
     browser_job_changed_locked(j->id);

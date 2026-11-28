@@ -87,7 +87,7 @@ struct Tile
     std::string sub;
     float label_size = 0.0f; // 0: the group's size for this tile
     float bar = -1.0f;       // progress along the bottom edge
-    bool bar_warn = false;   // amber (a drive that's short, an archive that needs a password)
+    bool bar_warn = false;   // amber (a drive that's short, a locked file entry)
     bool bar_bad = false;    // red (a failed download)
     bool check = false;   // the chosen one: a corner check
     bool selected = false; // an inset outline

@@ -18,9 +18,8 @@ JobProgress job_progress(const Job &job)
 {
     const auto bytes = [](double value) { return std::isfinite(value) && value > 0.0 ? value : 0.0; };
     JobProgress p;
-    const bool extracting = job.status == "extracting";
-    p.done = bytes(extracting ? job.extracted : job.received);
-    p.total = bytes(extracting ? job.extract_total : job.send_total > 0.0 ? job.send_total : job.total);
+    p.done = bytes(job.received);
+    p.total = bytes(job.send_total > 0.0 ? job.send_total : job.total);
     p.remaining = std::max(0.0, p.total - p.done);
     const double speed = bytes(job.speed);
     if (speed > 0.0) p.minutes = std::ceil(p.remaining / speed / 60.0);
@@ -113,7 +112,7 @@ int status_rank(std::string_view status)
 {
     if (status == "downloading")
         return 0;
-    if (status == "verifying" || status == "inspecting" || status == "extracting")
+    if (status == "verifying")
         return 1;
     if (status == "queued")
         return 2;
@@ -173,7 +172,6 @@ System parse_system(const json::Value &value)
     system.sound_volume = static_cast<int>(value.number("soundVolume", 50.0));
     system.ps4_hidden = value.flag("ps4Hidden", false);
     system.own_dns = value.flag("ownDns", true);
-    system.delete_archives = value.flag("deleteArchives", true);
     system.has_download_notifications = value["downloadNotifications"].is_bool();
     system.download_notifications = value.flag("downloadNotifications", true);
     {
@@ -363,9 +361,6 @@ std::vector<Release> parse_catalog(const json::Value &value)
             if (!tag.as_string().empty() && release.tags.size() < 8)
                 release.tags.push_back(tag.as_string());
         release.size_bytes = item.number("sizeBytes");
-        release.compression = item.text("compression");
-        release.archive_unverified = item.text("archiveContents") == "unverified";
-        release.extracted_bytes = item.number("extractedBytes");
         release.browser_available = item.flag("browserAvailable");
         release.direct_available = item.flag("directAvailable", true);
         release.required_firmware = item.text("requiredFirmware");
@@ -436,15 +431,12 @@ std::vector<Job> parse_jobs(const json::Value &value)
             job.packages.push_back(std::move(pkg));
         }
         job.can_refresh_link = item.flag("canRefreshLink");
-        job.can_enter_archive_password = item.flag("canEnterArchivePassword");
         job.delivery_phase = item.text("deliveryPhase");
         job.received = item.number("received");
         job.total = item.number("total");
         job.speed = item.number("speed");
         job.computer_received = item.number("computerReceived");
         job.download_speed = item.number("downloadSpeed");
-        job.extracted = item.number("extracted");
-        job.extract_total = item.number("extractTotal");
         job.send_total = item.number("sendTotal");
         job.retry_at = item.number("retryAt");
         job.order = static_cast<int>(item["order"].as_int());
@@ -1211,8 +1203,7 @@ std::vector<int> browse(const std::vector<Game> &games, const BrowseFilters &fil
         {
             if (!filters.sources.empty() && !contains(filters.sources, release.source_id))
                 continue;
-            const std::string packaging = release.compression == "7z" ? "7z" : release.compression == "zip" ? "ZIP" : release.compression == "rar" ? "RAR" : "";
-            if (!filters.formats.empty() && !contains(filters.formats, release.format) && !contains(filters.formats, packaging))
+            if (!filters.formats.empty() && !contains(filters.formats, release.format))
                 continue;
             if (!filters.region.empty() &&
                 (release.region.empty() ? "unknown" : release.region) != filters.region)
@@ -1292,8 +1283,6 @@ std::vector<std::string> format_choices(const std::vector<Game> &games)
         {
             if (!release.format.empty() && release.format != "Unknown" && !contains(choices, release.format))
                 choices.push_back(release.format);
-            const std::string packaging = release.compression == "7z" ? "7z" : release.compression == "zip" ? "ZIP" : release.compression == "rar" ? "RAR" : "";
-            if (!packaging.empty() && !contains(choices, packaging)) choices.push_back(packaging);
         }
     }
     return choices;
@@ -1419,7 +1408,7 @@ std::vector<Job> game_update_jobs(const GameUpdateStatus &status)
 bool job_active(const Job &job)
 {
     return job.status == "queued" || job.status == "downloading" || job.status == "retrying" ||
-           job.status == "verifying" || job.status == "inspecting" || job.status == "extracting";
+           job.status == "verifying";
 }
 
 bool job_inactive(const Job &job)
@@ -1433,9 +1422,6 @@ const char *status_label(std::string_view status)
         return tr("Downloading");
     if (status == "verifying")
         return tr("Verifying");
-    if (status == "inspecting") return tr("Inspecting archive");
-    if (status == "extracting")
-        return tr("Extracting");
     if (status == "queued")
         return tr("Queued");
     if (status == "retrying")
@@ -1576,8 +1562,7 @@ SpacePlan plan_space(const Release &release, const Drive &drive, const std::vect
     }
     // Download again starts from zero. Cancelled history may describe a deleted
     // partial or a disconnected drive and cannot reduce a fresh download's size.
-    // An archive and its extracted files are on the drive together for a while.
-    double needed = plan.planned ? 0.0 : release.size_bytes + release.extracted_bytes;
+    double needed = plan.planned ? 0.0 : release.size_bytes;
     plan.after = drive.projected_free_bytes - needed;
     plan.enough = plan.after >= kSpaceMargin;
     return plan;
@@ -1585,14 +1570,7 @@ SpacePlan plan_space(const Release &release, const Drive &drive, const std::vect
 
 std::string format_label(const Release &release)
 {
-    if (release.compression.empty())
-        return release.format;
-    const std::string kind = release.compression == "7z" ? "7z"
-                             : release.compression == "zip" ? "ZIP" : "RAR";
-    if (release.format == "Unknown")
-        return kind;
-    // An archive of a game folder can only hold one game.
-    return kind + " \xC2\xB7 " + (release.format == "Game folder" ? std::string(tr("Game")) : release.format);
+    return release.format;
 }
 
 JobView job_view(const Job &job)
@@ -1623,7 +1601,7 @@ const char *job_view_label(JobView view)
 
 double listed_size(const Release &release)
 {
-    return !release.compression.empty() && release.extracted_bytes > 0.0 ? release.extracted_bytes : release.size_bytes;
+    return release.size_bytes;
 }
 
 std::string format_bytes(double bytes)

@@ -49,10 +49,7 @@ typedef struct {
     char addon_id[64], base_game_id[64], base_title[128], addon_type[24], content_id[64];
     char requirements[2048]; /* JSON snapshot of the selected DLC edition's requirements. */
     char browser_url[128];
-    char compression[8]; /* "zip", "7z" or "rar"; empty for a plain file. */
-    char archive_password[129]; /* Public source password, optional. */
-    int64_t size, extracted_size;
-    bool archive_unverified; /* Identity checked; contents inspected after download. */
+    int64_t size;
 } Release;
 typedef struct {
     char id[24], label[64], root[512];
@@ -65,7 +62,6 @@ typedef struct {
     Release release; /* Immutable download identity, independent of catalogue refreshes. */
     char id[24], release_id[24], storage_id[24], root[512], filename[256];
     char status[24], error[256], etag[256], modified[128], verification[24];
-    char archive_password[129]; /* User override: saved privately, never API/diagnostics. */
     char delivery[16], delivery_phase[64], debrid_account[65];
     int64_t debrid_id, debrid_file;
     bool debrid_submitted;
@@ -87,11 +83,7 @@ typedef struct {
     time_t retry_at;
     atomic_bool pause, cancel;
     bool remove;
-    /* Compressed options: the verified archive stays `<filename>.part` until extracted. */
     char output[160]; /* Published file or folder name. */
-    int64_t extracted, inspected_size;
-    char inspected_format[12]; /* Local result, never changes the release identity. */
-    bool archive_ready, archive_kept;
     /* Installing the finished .pkg, when the setting is on. Runtime only, never saved. */
     char install_state[12]; /* "", "waiting", "installing", "installed" or "failed" */
     char install_error[160];
@@ -143,7 +135,6 @@ typedef struct {
     time_t pair_notify_after; /* Monotonic seconds; notification requests share one cooldown. */
     int port;
     bool desktop, listen_all, state_failed, autoboot;
-    bool delete_archives; /* Remove a compressed download once its files are in place. */
     bool download_notifications; /* Show notifications on this PS5 ("downloadNotifications" in state.json). */
     unsigned notify_events; /* NOTIFY_* events that reach the PS5 and ntfy. */
     char notified_update[64]; /* The Orbit release last announced as available. */
@@ -242,7 +233,6 @@ int job_create_captured_locked(const Release *release, const Storage *destinatio
                                const char *etag, const char *modified, char *error,
                                size_t cap, Job **result);
 int job_action_locked(Job *job, const char *action, bool remove, char *error, size_t cap);
-int job_password_locked(Job *job, const char *password, char *error, size_t cap);
 int job_delete_partial_locked(Job *job, char *error, size_t cap);
 bool job_waiting(const Job *job);
 bool job_paths_overlap(const Job *a, const Job *b);

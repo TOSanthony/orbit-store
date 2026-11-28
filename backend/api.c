@@ -506,7 +506,6 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
         cJSON_AddBoolToObject(o, "stateHealthy", !orbit.state_failed);
         cJSON_AddNumberToObject(o, "catalogueRevision", orbit.catalog_revision);
         cJSON_AddStringToObject(o, "preferredStorage", orbit.preferred_storage);
-        cJSON_AddBoolToObject(o, "deleteArchives", orbit.delete_archives);
         cJSON_AddStringToObject(o, "appearance", orbit.appearance);
         cJSON_AddStringToObject(o, "language", orbit.language);
         cJSON_AddStringToObject(o, "keyboard", orbit.keyboard);
@@ -993,27 +992,6 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
             }
             return json_response(c, 200, o);
         }
-        if ((get || post) && !strcmp(url, "/api/v1/settings/extraction")) {
-            const cJSON *value = cJSON_GetObjectItemCaseSensitive(input, "deleteArchives");
-            if (post && !cJSON_IsBool(value)) {
-                cJSON_Delete(input);
-                return error(c, 400, "Expected deleteArchives.");
-            }
-            pthread_mutex_lock(&orbit.mutex);
-            bool previous = orbit.delete_archives;
-            if (post) orbit.delete_archives = cJSON_IsTrue(value);
-            int rc = post ? state_save_locked() : 0;
-            if (rc) orbit.delete_archives = previous;
-            cJSON *o = cJSON_CreateObject();
-            cJSON_AddBoolToObject(o, "deleteArchives", orbit.delete_archives);
-            pthread_mutex_unlock(&orbit.mutex);
-            cJSON_Delete(input);
-            if (rc) {
-                cJSON_Delete(o);
-                return error(c, 503, "Could not save the setting.");
-            }
-            return json_response(c, 200, o);
-        }
         if (post && !strcmp(url, "/api/v1/storage/preferred")) {
             const cJSON *id = cJSON_GetObjectItemCaseSensitive(input, "storageId");
             char e[256] = {0}, chosen[24] = {0};
@@ -1285,7 +1263,7 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
             pthread_mutex_lock(&orbit.mutex);
             Job *j = job_find(id);
             int code =
-                j ? !strcmp(action, "archive-password") ? job_password_locked(j, json_text(input, "password"), e, sizeof e) : job_action_locked(
+                j ? job_action_locked(
                         j, action,
                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(input, "deletePartial")), e,
                         sizeof e)

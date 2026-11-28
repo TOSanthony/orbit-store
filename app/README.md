@@ -34,7 +34,7 @@ screen for screen:
   with the status views, search, Location and Format; a game's details with
   Mount/Unmount and Copy/Move to drive (the same confirmations as the web);
   Scan for games (Library reads, scans and measures sizes on its own). **Files** (in Library) browses
-  Orbit's drives: open, unpack, install, copy, move, rename and delete, with
+  Orbit's drives: open, install, copy, move, rename and delete, with
   the operation's progress in a dialog. See [Files](../docs/library.md#files).
 - **Downloads**: Active, Finished, Failed and Cancelled, with pause, resume,
   retry, cancel (keep or delete the partial file) and remove from history.

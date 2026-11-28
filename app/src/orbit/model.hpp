@@ -56,7 +56,6 @@ struct System
     int download_connections = 8; // connections per download; unset on an older service
     bool has_download_connections = false;
     std::array<int, 4> download_recovery{3, 10, 60, 1};
-    bool delete_archives = true; // Remove a ZIP/7z/RAR download once its files are in place.
     // Notifications on this PS5 (1.5.0's download notifications); unset on an older service.
     bool download_notifications = true;
     bool has_download_notifications = false;
@@ -135,9 +134,6 @@ struct Release : AddonInfo
     int new_on_orbit_rank = 0;
     std::vector<std::string> tags; // Browse tags; tag_label() names the ones this build knows
     double size_bytes = 0.0;
-    std::string compression; // "zip", "7z" or "rar": extracted after downloading
-    double extracted_bytes = 0.0;
-    bool archive_unverified = false;
     // Provider capabilities (0.5.0): a browser-only option downloads through
     // the PS5 web browser, started directly by the TV app through the service.
     bool browser_available = false;
@@ -249,7 +245,6 @@ struct Job : AddonInfo
     std::string installation_state, installation_message, shadowmount_state, shadowmount_message;
     std::vector<PackageInstallation> packages;
     bool can_refresh_link = false;
-    bool can_enter_archive_password = false;
     std::string id;
     std::string release_id;
     std::string game_id;
@@ -259,7 +254,7 @@ struct Job : AddonInfo
     std::string filename;
     std::string path; // Saved file or extracted directory, as reported by the service.
     std::string format;
-    std::string status; // queued downloading paused retrying verifying extracting complete cancelled error
+    std::string status; // queued downloading paused retrying verifying complete cancelled error
     std::string error;
     std::string verification;
     // Installing the finished .pkg: empty, waiting, installing, installed or failed.
@@ -273,14 +268,12 @@ struct Job : AddonInfo
     double speed = 0.0;
     double computer_received = 0.0;
     double download_speed = 0.0;
-    double extracted = 0.0, extract_total = 0.0; // while extracting
     double send_total = 0.0; // Orbit Zero: bytes to send to the PS5, when not `total`
     double retry_at = 0.0; // Unix seconds
     int order = 0;
 };
 
-// Use the same byte basis in every interface. For Zero archives the PS5
-// receives the extracted files, not the smaller downloaded archive.
+// Use the same byte basis in every interface.
 struct JobProgress
 {
     double done = 0.0, total = 0.0, remaining = 0.0, minutes = 0.0;
@@ -413,8 +406,8 @@ struct FileListing
 struct FileOperation
 {
     std::string id;
-    std::string action; // copy, move, delete, unpack, install, measure
-    std::string state;  // measuring, running, paused, password, complete, failed, cancelled
+    std::string action; // copy, move, delete, install, measure
+    std::string state;  // measuring, running, paused, complete, failed, cancelled
     std::string name;
     std::string storage_id, path;
     std::string to_storage_id, to_path;
@@ -795,8 +788,6 @@ std::string app_release_version(std::string_view content_version);
 bool check_fresh(double checked_at, double now);
 
 // ---- formatting ----
-// The size a game takes once installed: unpacked when the download is an archive and the catalogue
-// knows it, else the download itself. Lists and tiles show this; the Download button shows the download.
 double listed_size(const Release &release);
 std::string format_bytes(double bytes);        // "12.4 GB", "512.0 MB" (as the web app)
 std::string format_date(std::string_view iso); // "Feb 15, 2022"

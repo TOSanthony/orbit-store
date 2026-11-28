@@ -31,7 +31,7 @@ constexpr float kSortWidth = 200.0f;
 constexpr float kSearchWidth = 580.0f;
 constexpr const char *kSorts[] = {/* i18n */ "Name", /* i18n */ "Size", /* i18n */ "Date modified"};
 // Activity buttons, by what they do.
-constexpr int kPassword = 0, kPause = 1, kCancel = 2, kHide = 3;
+constexpr int kPause = 0, kCancel = 1, kHide = 2;
 
 const char *type_name(const std::string &type)
 {
@@ -39,8 +39,6 @@ const char *type_name(const std::string &type)
         return tr("Folder");
     if (type == "game")
         return tr("Game folder");
-    if (type == "archive")
-        return tr("Archive");
     if (type == "package")
         return tr("Package");
     if (type == "image")
@@ -54,8 +52,6 @@ icons::Icon type_icon(const std::string &type)
         return icons::Icon::folder;
     if (type == "game")
         return icons::Icon::ps;
-    if (type == "archive")
-        return icons::Icon::archive;
     if (type == "package")
         return icons::Icon::box;
     if (type == "image")
@@ -123,8 +119,6 @@ std::string operation_title(const FileOperation &o)
          /* i18n */ "Move failed: {title}"},
         {"delete", /* i18n */ "Deleting {title}", /* i18n */ "Deleted {title}", /* i18n */ "Delete cancelled: {title}",
          /* i18n */ "Delete failed: {title}"},
-        {"unpack", /* i18n */ "Unpacking {title}", /* i18n */ "Unpacked {title}", /* i18n */ "Unpack cancelled: {title}",
-         /* i18n */ "Unpack failed: {title}"},
         {"install", /* i18n */ "Installing {title}", /* i18n */ "Installed {title}",
          /* i18n */ "Install cancelled: {title}", /* i18n */ "Install failed: {title}"},
         {"measure", /* i18n */ "Measuring {title}", /* i18n */ "Measured {title}",
@@ -151,8 +145,6 @@ std::string operation_line(const FileOperation &o)
 {
     if (o.state == "measuring")
         return tr("Measuring\xE2\x80\xA6");
-    if (o.state == "password")
-        return tr("This archive needs a password.");
     if (o.state == "paused")
         return std::string(tr("Paused")) + " \xC2\xB7 " + format_bytes(o.processed) + " / " + format_bytes(o.total);
     if (o.state == "complete")
@@ -280,7 +272,7 @@ ActivityLayout activity_layout(const FileOperation &o, bool error)
     l.line = (o.to_storage_id.empty() ? 160.0f : 186.0f) + 50.0f;
     l.bar = l.line + 30.0f;
     l.meter = l.line + 64.0f;
-    float y = !o.ended() && o.state != "password" ? l.meter : l.line;
+    float y = !o.ended() ? l.meter : l.line;
     if (error)
     {
         l.error = y + 40.0f;
@@ -419,7 +411,7 @@ std::string LibraryScreen::files_title() const
     return drive != nullptr ? i18n::place(drive->label) : files_drive_;
 }
 
-// An entry's actions, the way in first: Open, Unpack here or Install on PS5. The
+// An entry's actions, the way in first: Open or Install on PS5. The
 // browser's Save to this device has no place here: this app runs on the console.
 std::vector<LibraryScreen::FileAct> LibraryScreen::file_actions(const FileEntry &entry) const
 {
@@ -430,8 +422,6 @@ std::vector<LibraryScreen::FileAct> LibraryScreen::file_actions(const FileEntry 
     std::vector<FileAct> out;
     if (entry.folder)
         out.push_back({'o', tr("Open"), icons::Icon::next, true, true});
-    if (entry.type == "archive")
-        out.push_back({'u', tr("Unpack here"), icons::Icon::archive, true, !busy && !written});
     if (entry.type == "package" || entry.type == "image" || entry.type == "game")
         out.push_back({'i', tr("Install on PS5"), icons::Icon::down, !entry.folder, !busy && !written && entry.locked != "install"});
     if (entry.folder && file_size(entry) < 0.0)
@@ -482,9 +472,8 @@ std::string LibraryScreen::activity_line() const
     if (o->ended())
         return operation_title(*o);
     return operation_title(*o) + " \xC2\xB7 " +
-           (o->state == "password" ? std::string(tr("Needs a password"))
-            : o->state == "paused" ? std::string(tr("Paused"))
-                                   : i18n::percent(operation_progress(*o) * 100.0));
+           (o->state == "paused" ? std::string(tr("Paused"))
+                                 : i18n::percent(operation_progress(*o) * 100.0));
 }
 
 std::string LibraryScreen::clip_text() const
@@ -594,10 +583,9 @@ void LibraryScreen::file_act(char key, const FileEntry &entry, Feedback &feedbac
             open_folder(files_drive_, file_path(entry));
             feedback.play(hui::audio::Cue::open);
             return;
-        case 'u':
         case 'i':
         case 'z':
-            request.action = key == 'u' ? "unpack" : key == 'i' ? "install" : "measure";
+            request.action = key == 'i' ? "install" : "measure";
             if (key != 'z')
                 file_selected_.clear();
             run_file(std::move(request), feedback);
@@ -677,8 +665,7 @@ void LibraryScreen::submit_file_dialog(Feedback &feedback, const InputFrame &inp
     const std::string name = trimmed(file_text_);
     const bool named = file_dialog_ == 1 || file_dialog_ == 2;
     if (ctx_.store.file_action().busy ||
-        (named && (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos)) ||
-        (file_dialog_ == 4 && file_text_.empty()))
+        (named && (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos)))
     {
         refuse(feedback, input);
         return;
@@ -696,13 +683,8 @@ void LibraryScreen::submit_file_dialog(Feedback &feedback, const InputFrame &inp
         request.action = "folder";
         request.name = name;
         break;
-    case 3:
-        request.action = "delete";
-        break;
     default:
-        request.action = "password";
-        request.id = ctx_.store.state().file_operation.id;
-        request.password = file_text_;
+        request.action = "delete";
         break;
     }
     keyboard_open_ = false;
@@ -754,8 +736,8 @@ void LibraryScreen::update_files()
         if (!action.error.empty())
         {
             files_error_ = action.error;
-            // A name or password refused: type it again.
-            if (file_dialog_ == 1 || file_dialog_ == 2 || file_dialog_ == 4)
+            // A name refused: type it again.
+            if (file_dialog_ == 1 || file_dialog_ == 2)
             {
                 keyboard_for_ = 2;
                 keyboard_open_ = true;
@@ -767,7 +749,7 @@ void LibraryScreen::update_files()
         {
             const std::string &sent = file_request_;
             if (state.have_file_operation &&
-                (sent == "copy" || sent == "move" || sent == "delete" || sent == "unpack" || sent == "install"))
+                (sent == "copy" || sent == "move" || sent == "delete" || sent == "install"))
             {
                 activity_shown_ = state.file_operation.id;
                 file_focus_ = -1;
@@ -1009,9 +991,7 @@ std::vector<LibraryScreen::Control> LibraryScreen::files_panel_controls() const
     {
         std::vector<std::pair<int, std::string>> buttons;
         const bool ended = o->ended();
-        if (o->state == "password")
-            buttons.push_back({kPassword, tr("Enter password")});
-        if (!ended && o->state != "password" && (o->action == "copy" || o->action == "move"))
+        if (!ended && (o->action == "copy" || o->action == "move"))
             buttons.push_back({kPause, o->state == "paused" ? tr("Resume") : tr("Pause")});
         // The PS5's installer can't be stopped once it has a package.
         if (!ended && o->action != "install")
@@ -1046,7 +1026,7 @@ std::vector<LibraryScreen::Control> LibraryScreen::files_panel_controls() const
 void LibraryScreen::update_files_panel(const InputFrame &input, Feedback &feedback)
 {
     const bool busy = ctx_.store.file_action().busy;
-    if (file_dialog_ == 1 || file_dialog_ == 2 || file_dialog_ == 4)
+    if (file_dialog_ == 1 || file_dialog_ == 2)
     {
         // Sent, or refused: Circle closes it, Cross types again.
         if (input.is_pressed(Action::back) && !busy)
@@ -1128,9 +1108,7 @@ void LibraryScreen::update_files_panel(const InputFrame &input, Feedback &feedba
     if (activity_open())
     {
         const FileOperation *o = file_activity();
-        if (index == kPassword)
-            open_file_dialog(4, {}, feedback);
-        else if (index == kPause && o != nullptr)
+        if (index == kPause && o != nullptr)
             operate(o->state == "paused" ? "resume" : "pause", feedback, input);
         else if (index == kCancel)
             operate("cancel", feedback, input);
@@ -1353,30 +1331,17 @@ void LibraryScreen::draw_files_panel(Frame &frame) const
     }
     if (file_dialog_ != 0)
     {
-        // A name or a password over the keyboard; the field shows what is typed.
-        // The password's note takes two lines at most; the field and a line for an error follow.
-        const float note = file_dialog_ == 4 ? 2.0f * 27.0f + 6.0f : 0.0f;
-        const ui::Rect panel{960.0f - kPanelWidth * 0.5f, kNameTop, kPanelWidth, 130.0f + note + 44.0f + ui::kFieldHeight + 76.0f};
+        // A name over the keyboard; the field shows what is typed, plus a line for an error.
+        const ui::Rect panel{960.0f - kPanelWidth * 0.5f, kNameTop, kPanelWidth, 130.0f + 44.0f + ui::kFieldHeight + 76.0f};
         ui::modal(overlay, panel);
-        const std::string title = file_dialog_ == 1   ? tr("Rename {name}", {{"name", file_dialog_entry_}})
-                                  : file_dialog_ == 2 ? std::string(tr("New folder"))
-                                                      : std::string(tr("This archive needs a password"));
+        const std::string title = file_dialog_ == 1 ? tr("Rename {name}", {{"name", file_dialog_entry_}})
+                                                     : std::string(tr("New folder"));
         ui::text_fit(overlay, type.light, title, left, panel.y + 92.0f, 36.0f, width, ui::color::text);
-        const float y = panel.y + 130.0f + note;
-        if (file_dialog_ == 4)
-            ui::paragraph(overlay, type.regular,
-                          tr("Orbit tried the passwords it knows. Enter the archive's password to unpack it."), left,
-                          panel.y + 142.0f, 18.0f, width, 27.0f, ui::color::text2, 2);
+        const float y = panel.y + 130.0f;
         const ui::Rect field{left, y + 44.0f, width, ui::kFieldHeight};
-        ui::field_label(overlay, type, field, file_dialog_ == 4 ? tr("Password") : tr("Name"));
+        ui::field_label(overlay, type, field, tr("Name"));
         ui::surface(overlay, field, 12.0f, keyboard_open_ ? ui::color::field_open : ui::color::field);
-        std::string shown = file_text_;
-        if (file_dialog_ == 4)
-        {
-            shown.clear();
-            for (std::size_t i = 0; i < file_text_.size(); ++i)
-                shown += "\xE2\x80\xA2";
-        }
+        const std::string &shown = file_text_;
         ui::text_fit(overlay, type.regular, shown, field.x + 20.0f, field.cy() + 7.0f, 20.0f, field.w - 40.0f, ui::color::text);
         if (!error.empty() || busy)
             ui::text_fit(overlay, type.regular, !error.empty() ? std::string(tr(error)) : std::string(tr("Saving\xE2\x80\xA6")), left,
@@ -1396,7 +1361,7 @@ void LibraryScreen::draw_files_panel(Frame &frame) const
             ui::text_fit(overlay, type.regular, tr("To {path}", {{"path", files_place(o->to_storage_id, o->to_path)}}), left,
                          panel.y + 186.0f, 16.0f, width, ui::color::text3);
         ui::text_fit(overlay, type.regular, operation_line(*o), left, panel.y + l.line, 19.0f, width, ui::color::text2);
-        if (!o->ended() && o->state != "password")
+        if (!o->ended())
         {
             ui::progress_bar(overlay, {left, panel.y + l.bar, width, 6.0f}, operation_progress(*o), ui::color::accent);
             ui::text(overlay, type.regular, operation_meter(*o), left, panel.y + l.meter, 16.0f, ui::color::text2);
@@ -1408,8 +1373,7 @@ void LibraryScreen::draw_files_panel(Frame &frame) const
         std::vector<bool> enabled;
         for (const Control &c : buttons)
         {
-            labels.push_back(c.index == kPassword ? tr("Enter password")
-                             : c.index == kPause  ? (o->state == "paused" ? tr("Resume") : tr("Pause"))
+            labels.push_back(c.index == kPause  ? (o->state == "paused" ? tr("Resume") : tr("Pause"))
                              : c.index == kCancel ? tr("Cancel operation")
                              : o->ended()         ? tr("Done")
                                                   : tr("Hide"));
@@ -1460,7 +1424,7 @@ void LibraryScreen::draw_files_panel(Frame &frame) const
 
 std::vector<hui::ui::Hint> LibraryScreen::files_hints() const
 {
-    if (file_dialog_ == 1 || file_dialog_ == 2 || file_dialog_ == 4)
+    if (file_dialog_ == 1 || file_dialog_ == 2)
         return {{hui::ui::Button::cross, tr("Change")}, {hui::ui::Button::circle, tr("Back")}};
     if (files_modal())
         return {{hui::ui::Button::cross, tr("Select")},
@@ -1516,12 +1480,12 @@ void LibraryScreen::fill_files_row(const XbEntry &entry, xb::Row &row) const
         row.icon = o.action == "move" ? icons::Icon::move : o.action == "copy" ? icons::Icon::copy : icons::Icon::clock;
         row.title = operation_title(o);
         row.sub = operation_line(o);
-        if (!o.ended() && o.state != "password")
+        if (!o.ended())
         {
             row.bar = operation_progress(o);
             row.detail = operation_meter(o);
         }
-        row.warn = o.state == "failed" || o.state == "password";
+        row.warn = o.state == "failed";
         row.hint = tr("Open");
         break;
     }
@@ -1590,7 +1554,7 @@ void LibraryScreen::fill_files_row(const XbEntry &entry, xb::Row &row) const
 
 xb::Band LibraryScreen::files_band() const
 {
-    // Delete, a name or password on its way, or the operation, as Store's dialogs say them.
+    // Delete, a name on its way, or the operation, as Store's dialogs say them.
     xb::Band band;
     const bool busy = ctx_.store.file_action().busy;
     if (file_dialog_ == 3)
@@ -1604,20 +1568,18 @@ xb::Band LibraryScreen::files_band() const
     }
     else if (file_dialog_ != 0)
     {
-        band.title = file_dialog_ == 1   ? tr("Rename {name}", {{"name", file_dialog_entry_}})
-                     : file_dialog_ == 2 ? std::string(tr("New folder"))
-                                         : std::string(tr("This archive needs a password"));
-        if (file_dialog_ != 4)
-            band.body = file_text_;
+        band.title = file_dialog_ == 1 ? tr("Rename {name}", {{"name", file_dialog_entry_}})
+                                       : std::string(tr("New folder"));
+        band.body = file_text_;
         band.busy = busy;
-        band.buttons = {file_dialog_ == 1 ? tr("Rename") : file_dialog_ == 2 ? tr("Create folder") : tr("Unpack"), tr("Back")};
+        band.buttons = {file_dialog_ == 1 ? tr("Rename") : tr("Create folder"), tr("Back")};
     }
     else if (const FileOperation *o = file_activity(); o != nullptr && activity_open())
     {
         band.kicker = tr("File activity");
         band.title = operation_title(*o);
         band.body = operation_line(*o);
-        if (!o->ended() && o->state != "password")
+        if (!o->ended())
             band.body += " \xC2\xB7 " + operation_meter(*o);
         band.note = files_place(o->storage_id, o->path);
         if (!o->to_storage_id.empty())
@@ -1625,8 +1587,7 @@ xb::Band LibraryScreen::files_band() const
         if (!o->error.empty())
             band.error = tr(std::string_view(o->error));
         for (const Control &c : files_panel_controls())
-            band.buttons.push_back(c.index == kPassword ? tr("Enter password")
-                                   : c.index == kPause  ? (o->state == "paused" ? tr("Resume") : tr("Pause"))
+            band.buttons.push_back(c.index == kPause  ? (o->state == "paused" ? tr("Resume") : tr("Pause"))
                                    : c.index == kCancel ? tr("Cancel operation")
                                    : o->ended()         ? tr("Done")
                                                         : tr("Hide"));
@@ -1690,9 +1651,7 @@ void LibraryScreen::update_files_band(const InputFrame &input, Feedback &feedbac
             const std::vector<Control> controls = files_panel_controls();
             const int index = at < static_cast<int>(controls.size()) ? controls[static_cast<std::size_t>(at)].index : kHide;
             const FileOperation *o = file_activity();
-            if (index == kPassword)
-                open_file_dialog(4, {}, feedback);
-            else if (index == kPause && o != nullptr)
+            if (index == kPause && o != nullptr)
                 operate(o->state == "paused" ? "resume" : "pause", feedback, input);
             else if (index == kCancel)
                 operate("cancel", feedback, input);
@@ -1912,7 +1871,7 @@ void LibraryScreen::files_drive_groups(pano::Page &page, bool tools) const
                 tile.label = activity_line();
                 tile.has_bg = true;
                 tile.bg = look::accent_color();
-                if (!o->ended() && o->state != "password")
+                if (!o->ended())
                     tile.bar = operation_progress(*o);
             }
             return;
@@ -2087,7 +2046,7 @@ pano::Page LibraryScreen::files_panorama_page() const
                 tile.label = activity_line();
                 tile.has_bg = true;
                 tile.bg = look::accent_color();
-                if (!o->ended() && o->state != "password")
+                if (!o->ended())
                     tile.bar = operation_progress(*o);
             }
             break;

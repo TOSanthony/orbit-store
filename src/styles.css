@@ -3284,11 +3284,6 @@ html.pointer .debrid-settings input:focus {
 .download-limit-controls input { width: 84px; text-align: center; min-height: 46px; border-radius: 12px; }
 .download-limit-controls button { min-width: 48px; }
 
-.archive-password-form { display: grid; gap: 1.2rem; }
-.archive-password-form label { display: grid; gap: .6rem; }
-.archive-password-form input { width: 100%; min-width: 0; }
-.archive-password-form .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
-
 .download-retry-settings { margin-block: 24px; }
 .download-retry-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; margin-block: 16px; }
 .download-retry-field > label { display: block; margin: 0; }

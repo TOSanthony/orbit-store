@@ -13,25 +13,14 @@ namespace orbit
 namespace
 {
 
-TEST(Model, ListedSizeIsTheSizeAfterExtractingForArchives)
+TEST(Model, ListedSizeIsTheDownloadSize)
 {
-    Release zip;
-    zip.size_bytes = 33.8e9;
-    zip.compression = "zip";
-    zip.extracted_bytes = 61.5e9;
-    EXPECT_DOUBLE_EQ(listed_size(zip), 61.5e9);
-
-    Release unknown = zip; // the extracted size is not known: fall back to the download
-    unknown.extracted_bytes = 0.0;
-    EXPECT_DOUBLE_EQ(listed_size(unknown), 33.8e9);
-
-    Release plain; // not an archive: the extracted size, if any, is ignored
-    plain.size_bytes = 12.0e9;
-    plain.extracted_bytes = 50.0e9;
-    EXPECT_DOUBLE_EQ(listed_size(plain), 12.0e9);
+    Release release;
+    release.size_bytes = 33.8e9;
+    EXPECT_DOUBLE_EQ(listed_size(release), 33.8e9);
 }
 
-TEST(Downloads, ArchiveTransferUsesExtractedSizeAndNeverNegativeETA)
+TEST(Downloads, ZeroTransferUsesSendTotalAndNeverNegativeETA)
 {
     Job job;
     job.delivery = "zero"; job.status = "downloading";
@@ -45,10 +34,7 @@ TEST(Downloads, ArchiveTransferUsesExtractedSizeAndNeverNegativeETA)
     job.received = 125e9;
     EXPECT_DOUBLE_EQ(job_progress(job).minutes, 0);
     EXPECT_DOUBLE_EQ(job_progress(job).remaining, 0);
-    job.status = "extracting"; job.extracted = 40; job.extract_total = 100;
-    EXPECT_DOUBLE_EQ(job_progress(job).total, 100);
-    EXPECT_DOUBLE_EQ(job_progress(job).done, 40);
-    job.status = "downloading"; job.send_total = 0; job.received = 10e9;
+    job.send_total = 0; job.received = 10e9;
     EXPECT_DOUBLE_EQ(job_progress(job).total, job.total);
 }
 
@@ -109,37 +95,6 @@ TEST(Addons, InstalledBaseDoesNotSuppressDLCAndSearchFindsItsBase)
     EXPECT_NE(addon_requirements(r, library).find("A matching base-game title ID was found."),std::string::npos);
     library[0].title_id="CUSA00002";
     EXPECT_NE(addon_requirements(r, library).find("could not be confirmed"),std::string::npos);
-}
-
-TEST(ArchiveContents, PackagingFiltersDoNotGuessTheGameFormat)
-{
-    Release archive = make_release("zip", "game", "Game", "", 2);
-    archive.format = "Unknown"; archive.compression = "zip"; archive.archive_unverified = true;
-    EXPECT_EQ(format_label(archive), "ZIP");
-    const auto games = group_games({archive});
-    BrowseFilters filters;
-    EXPECT_EQ(browse(games, filters, {}).size(), 1u);
-    filters.formats = {"ZIP"};
-    EXPECT_EQ(browse(games, filters, {}).size(), 1u);
-    filters.formats = {"exFAT"};
-    EXPECT_TRUE(browse(games, filters, {}).empty());
-    filters.formats.clear();
-    EXPECT_EQ(browse(games, filters, {}).size(), 1u);
-    const auto choices = format_choices(games);
-    EXPECT_EQ(choices, (std::vector<std::string>{"ZIP"}));
-    Job job = job_for(archive, "inspecting");
-    EXPECT_TRUE(job_active(job));
-}
-
-TEST(Model, ArchivePasswordRetryUsesBackendCapability)
-{
-    json::Value value;
-    ASSERT_TRUE(json::parse(R"([{"id":"archive-job","status":"error","canEnterArchivePassword":true}])", &value));
-    const auto jobs = parse_jobs(value);
-    ASSERT_EQ(jobs.size(), 1u);
-    EXPECT_TRUE(jobs.front().can_enter_archive_password);
-    ASSERT_TRUE(json::parse(R"([{"id":"old-job","status":"error"}])", &value));
-    EXPECT_FALSE(parse_jobs(value).front().can_enter_archive_password);
 }
 
 TEST(Model, GridJumpKeepsTheColumnAndStopsAtTheEnds)
@@ -572,24 +527,8 @@ TEST(Model, SpaceIsPlannedAgainstTheDrivesQueue)
     EXPECT_FALSE(plan_space(release, drive, {}).enough);
 }
 
-TEST(Model, CompressedOptionsNeedRoomForTheArchiveAndItsFiles)
+TEST(Model, FormatLabelIsJustTheReleaseFormat)
 {
-    Release release = make_release("r", "g", "Game", "", 10);
-    release.compression = "7z";
-    release.filename = "r.7z";
-    release.extracted_bytes = 25e9;
-    EXPECT_EQ(format_label(release), "7z \xC2\xB7 FFPFSC");
-    release.compression = "zip";
-    EXPECT_EQ(format_label(release), "ZIP \xC2\xB7 FFPFSC");
-    release.format = "Game folder"; // an archive holds one game
-    EXPECT_EQ(format_label(release), "ZIP \xC2\xB7 Game");
-    release.compression = "7z";
-    EXPECT_EQ(format_label(release), "7z \xC2\xB7 Game");
-    Drive drive;
-    drive.id = "usb0";
-    drive.projected_free_bytes = 30e9;
-    EXPECT_DOUBLE_EQ(plan_space(release, drive, {}).after, -5e9);
-    EXPECT_FALSE(plan_space(release, drive, {}).enough);
     EXPECT_EQ(format_label(make_release("p", "g", "Game", "", 1)), "FFPFSC");
 }
 
@@ -610,15 +549,15 @@ TEST(Model, ReadsTheInstallOfAFinishedPackage)
     EXPECT_EQ(jobs[2].install_code, 0);
 }
 
-TEST(Model, ExtractingIsAnActiveDownloadState)
+TEST(Model, VerifyingIsAnActiveDownloadState)
 {
     const Release release = make_release("r", "g", "Game", "", 10);
-    Job job = job_for(release, "extracting");
+    Job job = job_for(release, "verifying");
     EXPECT_TRUE(job_active(job));
-    EXPECT_STREQ(status_label(job.status), "Extracting");
+    EXPECT_STREQ(status_label(job.status), "Verifying");
     // It outranks a paused copy of the same option on another drive.
     const std::vector<Job> jobs{job_for(release, "paused", "internal"), job};
-    EXPECT_EQ(release_job(release, jobs)->status, "extracting");
+    EXPECT_EQ(release_job(release, jobs)->status, "verifying");
 }
 
 TEST(Model, PrefersTheConsolesPreferredDriveThenExternal)

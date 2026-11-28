@@ -22,7 +22,6 @@ const commandGlyph: Record<JobCommand, GlyphName> = {
   resume: "play",
   retry: "refresh",
   "cancel-dialog": "close",
-  password: "key",
   "refresh-link": "link",
   "move-up": "up",
   "move-down": "arrowDown",
@@ -42,7 +41,6 @@ export function CrossbarDownloads({
   message,
   run,
   cancel,
-  password,
   clear,
   browse,
   openLibrary,
@@ -60,7 +58,6 @@ export function CrossbarDownloads({
   message: string;
   run: (job: Job, name: string, remove?: boolean) => Promise<void>;
   cancel: (job: Job) => void;
-  password: (job: Job) => void;
   clear: () => void;
   browse: () => void;
   openLibrary?: (job: Job) => void;
@@ -76,7 +73,6 @@ export function CrossbarDownloads({
   const doCommand = (job: Job, command: JobCommand) => {
     setMenu(false);
     if (command === "cancel-dialog") cancel(job);
-    else if (command === "password") password(job);
     else void run(job, command);
   };
   const button = (job: Job, a: JobAction, primary: boolean) => (
@@ -90,7 +86,7 @@ export function CrossbarDownloads({
     const release = game?.releases.find((r) => r.id === job.releaseId);
     const drive = drives.find((d) => d.id === job.storageId);
     const title = game?.title || job.title || job.filename;
-    const { extracting, done, total, percent } = progressOf(job);
+    const { done, total, percent } = progressOf(job);
     const seconds = Math.max(0, Math.ceil(job.retryAt - Date.now() / 1000));
     const actions = jobActions(job, { busy: !!busy, drives, queued });
     const status = t(statusLabels[job.status] || job.status);
@@ -153,7 +149,7 @@ export function CrossbarDownloads({
               <span className="xb-row-fine">
                 {job.status === "complete"
                   ? job.path && `${t("Location")} ${job.path}`
-                  : `${extracting ? `${t("Extracting")} · ` : ""}${bytes(done)} / ${bytes(total)} · ${formatNumber(percent / 100, {
+                  : `${bytes(done)} / ${bytes(total)} · ${formatNumber(percent / 100, {
                       style: "percent",
                       minimumFractionDigits: 1,
                       maximumFractionDigits: 1,
@@ -277,10 +273,6 @@ export function CrossbarDownloads({
   const speed = running.reduce((n, j) => n + (j.speed || 0), 0);
   const share = running.length ? running.reduce((n, j) => n + progressOf(j).percent, 0) / running.length / 100 : 0;
   const projected = drives.find((d) => d.external) || drives[0];
-  // Failed: the download that needs its archive password, as the design's card.
-  const locked = view === "Failed" ? list.find((j) => j.canEnterArchivePassword) : undefined;
-  const lockedTitle = locked && (gameByRelease.get(locked.releaseId)?.title || locked.title || locked.filename);
-  const lockedActions = locked ? jobActions(locked, { busy: !!busy, drives, queued }) : [];
   return (
     <section className="xb-page xb-downloads">
       <div className="xb-split">
@@ -333,13 +325,6 @@ export function CrossbarDownloads({
                   {t("Browse games")}
                 </button>
               )}
-            </div>
-          )}
-          {locked && (
-            <div className="xb-card">
-              <p className="xb-card-kicker">{lockedTitle}</p>
-              <p>{t("Retry extraction using the downloaded archive. Nothing will be downloaded again.")}</p>
-              <p className="xb-card-actions">{lockedActions.slice(0, 2).map((a, i) => button(locked, a, i === 0))}</p>
             </div>
           )}
           {(error || message) && (

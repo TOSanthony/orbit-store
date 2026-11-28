@@ -11,17 +11,6 @@ namespace
 constexpr const char *connected =
     R"({"provider":"torbox","available":true,"connected":true,"busy":false,"hosts":[{"sourceId":"archive","available":true,"maxFileSize":107374182400}]})";
 
-TEST(Archive, ApiSendsPasswordInBodyOnlyForPasswordRetry)
-{
-    test::ScriptedTransport transport;
-    transport.reply = [](const http::Request &) { return test::json_reply(200, "{}"); };
-    api::Client client(transport);
-    ASSERT_TRUE(client.job_action("job1", "archive-password", false, "custom café value").ok());
-    EXPECT_EQ(transport.seen.back().path, "/api/v1/downloads/job1/archive-password");
-    EXPECT_EQ(transport.seen.back().body, R"({"password":"custom café value"})");
-    ASSERT_TRUE(client.job_action("job1", "pause", false, "unused").ok());
-    EXPECT_EQ(transport.seen.back().body.find("unused"), std::string::npos);
-}
 
 TEST(Debrid, AvailabilityRequiresTheSelectedHostWithoutEnforcingSizeMetadata)
 {

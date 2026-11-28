@@ -7,8 +7,6 @@ export const statusLabels: Record<Job["status"], string> = {
   downloading: /* i18n */ "Downloading",
   retrying: /* i18n */ "Retrying",
   verifying: /* i18n */ "Verifying",
-  inspecting: /* i18n */ "Inspecting archive",
-  extracting: /* i18n */ "Extracting",
   paused: /* i18n */ "Paused",
   error: /* i18n */ "Needs attention",
   complete: /* i18n */ "Complete",
@@ -24,14 +22,11 @@ export const downloadViews: DownloadView[] = [
 export const inactive = (job: Job) => ["complete", "cancelled"].includes(job.status);
 export const waiting = (job: Job) => ["queued", "paused", "retrying"].includes(job.status);
 export const running = (job: Job) =>
-  ["queued", "downloading", "retrying", "verifying", "inspecting", "extracting"].includes(job.status);
+  ["queued", "downloading", "retrying", "verifying"].includes(job.status);
 
-// While extracting, progress is the extraction's.
 export function progressOf(job: Job) {
-  const extracting = job.status === "extracting";
-  const done = extracting ? job.extracted || 0 : job.received;
-  const total = extracting ? job.extractTotal || 0 : job.total;
-  return { extracting, done, total, percent: total > 0 ? Math.min(100, Math.max(0, (100 * done) / total)) : 0 };
+  const { received: done, total } = job;
+  return { done, total, percent: total > 0 ? Math.min(100, Math.max(0, (100 * done) / total)) : 0 };
 }
 
 export type JobCommand =
@@ -39,7 +34,6 @@ export type JobCommand =
   | "resume"
   | "retry"
   | "cancel-dialog"
-  | "password"
   | "refresh-link"
   | "move-up"
   | "move-down"
@@ -59,8 +53,6 @@ export function jobActions(job: Job, { busy, drives, queued }: { busy: boolean; 
   if (job.status === "complete") actions.push({ command: "packages", label: job.installation?.packages.some(p => ["ready", "error"].includes(p.state)) ? /* i18n */ "Install on PS5" : /* i18n */ "Downloaded files", disabled: busy, primary: true });
   const active = running(job);
   const drive = drives.find((d) => d.id === job.storageId);
-  if (job.canEnterArchivePassword)
-    actions.push({ command: "password", label: /* i18n */ "Enter archive password", disabled: busy || !drive });
   if (job.status !== "complete") {
     actions.push({
       command: active ? "pause" : job.status === "error" ? "retry" : "resume",

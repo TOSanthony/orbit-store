@@ -25,7 +25,6 @@ Orbit orbit = {.releases = releases,
                .changed = PTHREAD_COND_INITIALIZER,
                .port = ORBIT_HTTP_PORT,
                .state_fd = -1,
-               .delete_archives = true,
                .auto_install_packages = true, /* PKGs install once downloaded and checked, unless turned off in Settings */
                .own_dns = true, /* Sony's hosts resolved through Orbit's own DNS (changeable in Settings) */
                .sound_volume = 50,
@@ -124,20 +123,6 @@ static cJSON *job_json(const Job *j, bool private_fields) {
     cJSON_AddStringToObject(o, "titleId", j->release.title_id);
     cJSON_AddStringToObject(o, "format", j->release.format);
     cJSON_AddStringToObject(o, "gameId", j->release.game_id);
-    if (j->release.compression[0]) {
-        cJSON_AddStringToObject(o, "compression", j->release.compression);
-        cJSON_AddNumberToObject(o, "extracted", (double)j->extracted);
-        cJSON_AddNumberToObject(o, "extractTotal", (double)(j->release.archive_unverified ? j->inspected_size : j->release.extracted_size));
-        if (j->release.archive_unverified) {
-            cJSON_AddStringToObject(o, "archiveContents", "unverified");
-            cJSON_AddNumberToObject(o, "inspectedBytes", (double)j->inspected_size);
-            S("detectedFormat", inspected_format);
-        }
-        S("output", output);
-        cJSON_AddBoolToObject(o, "archiveKept", j->archive_kept);
-        cJSON_AddBoolToObject(o, "canEnterArchivePassword", j->archive_ready && !job_active(j) &&
-            (!strcmp(j->status, "error") || !strcmp(j->status, "paused")));
-    }
     if (j->install_state[0]) {
         cJSON *install = cJSON_AddObjectToObject(o, "install");
         cJSON_AddStringToObject(install, "state", j->install_state);
@@ -165,9 +150,7 @@ static cJSON *job_json(const Job *j, bool private_fields) {
                 for (unsigned i = 0; i < j->range_count; i++)
                     cJSON_AddItemToArray(ranges, cJSON_CreateNumber((double)j->range_received[i]));
         }
-        if (j->archive_ready) cJSON_AddBoolToObject(o, "archiveReady", true);
         if (j->resume_after_restart) cJSON_AddBoolToObject(o, "resumeAfterRestart", true);
-        if (j->archive_password[0]) { S("archivePassword", archive_password); }
         cJSON_AddItemToObject(o, "release", release_json(&j->release));
         S("root", root);
         S("etag", etag);
@@ -210,9 +193,6 @@ int state_save_locked(void) {
     unsigned schema = 4;
     for (size_t i = 0; i < orbit.job_count; i++)
         if (orbit.jobs[i].id[0] && !strcmp(orbit.jobs[i].delivery, "torbox") && schema < 5) schema = 5;
-    /* Older builds would treat a compressed download as a finished plain file. */
-    for (size_t i = 0; i < orbit.job_count; i++)
-        if (orbit.jobs[i].id[0] && orbit.jobs[i].release.compression[0]) schema = 6;
     /* Older builds only read splits of 1, 2, 4 or 8 ranges: an unfinished
      * download with another split needs this build to resume it. */
     for (size_t i = 0; i < orbit.job_count; i++)
@@ -227,7 +207,6 @@ int state_save_locked(void) {
     cJSON_AddNumberToObject(o, "soundVolume", orbit.sound_volume);
     cJSON_AddBoolToObject(o, "ps4Hidden", orbit.ps4_hidden);
     cJSON_AddBoolToObject(o, "ownDns", orbit.own_dns);
-    cJSON_AddBoolToObject(o, "deleteArchives", orbit.delete_archives);
     cJSON_AddBoolToObject(o, "downloadNotifications", orbit.download_notifications);
     cJSON *events = cJSON_AddArrayToObject(o, "notificationEvents");
     for (unsigned i = 0; notify_event_name(i); i++)
@@ -361,8 +340,6 @@ int state_load(void) {
     if (cJSON_IsBool(ps4_hidden)) orbit.ps4_hidden = cJSON_IsTrue(ps4_hidden);
     const cJSON *own_dns = cJSON_GetObjectItemCaseSensitive(o, "ownDns");
     if (cJSON_IsBool(own_dns)) orbit.own_dns = cJSON_IsTrue(own_dns);
-    const cJSON *delete_archives = cJSON_GetObjectItemCaseSensitive(o, "deleteArchives");
-    if (cJSON_IsBool(delete_archives)) orbit.delete_archives = cJSON_IsTrue(delete_archives);
     const cJSON *notifications = cJSON_GetObjectItemCaseSensitive(o, "downloadNotifications");
     if (cJSON_IsBool(notifications)) orbit.download_notifications = cJSON_IsTrue(notifications);
     /* Without the list (1.5.0 and older), every event stays on. Unknown names are a newer build's. */
@@ -444,32 +421,16 @@ int state_load(void) {
         R("output", output);
 
 #undef R
-        const cJSON *password = cJSON_GetObjectItemCaseSensitive(x, "archivePassword");
-        if (password) {
-            if (!r->compression[0] || !cJSON_IsString(password) ||
-                !*password->valuestring || strlen(password->valuestring) >= sizeof j->archive_password) {
-                cJSON_Delete(o); return -1;
-            }
-            for (const unsigned char *p = (const void *)password->valuestring; *p; p++)
-                if (*p < 32 || *p == 127) { cJSON_Delete(o); return -1; }
-            copy_text(j->archive_password, sizeof j->archive_password, password->valuestring);
+        /* A job saved by the old archive/exFAT pipeline (compression, a
+         * password, an inspection result) cannot be restored here: this
+         * build only ever downloads a real .pkg. */
+        if (cJSON_GetObjectItemCaseSensitive(x, "archivePassword") ||
+            cJSON_GetObjectItemCaseSensitive(x, "archiveReady") ||
+            cJSON_GetObjectItemCaseSensitive(x, "archiveKept") ||
+            cJSON_GetObjectItemCaseSensitive(x, "inspectedBytes")) {
+            cJSON_Delete(o); return -1;
         }
         if (strchr(j->output, '/') || !strcmp(j->output, "..")) { cJSON_Delete(o); return -1; }
-        j->archive_ready = r->compression[0] && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "archiveReady"));
-        const cJSON *inspected = cJSON_GetObjectItemCaseSensitive(x, "inspectedBytes");
-        if (inspected) {
-            const char *format = json_text(x, "detectedFormat");
-            if (!r->archive_unverified || !cJSON_IsNumber(inspected) || !isfinite(inspected->valuedouble) ||
-                inspected->valuedouble < 0 || inspected->valuedouble > 9007199254740991.0 ||
-                floor(inspected->valuedouble) != inspected->valuedouble ||
-                (*format && strcmp(format, "PKG") && strcmp(format, "exFAT") && strcmp(format, "FFPFSC") &&
-                 strcmp(format, "Game folder") && strcmp(format, "Unknown"))) {
-                cJSON_Delete(o); return -1;
-            }
-            j->inspected_size = (int64_t)inspected->valuedouble;
-            copy_text(j->inspected_format, sizeof j->inspected_format, format);
-        }
-        j->archive_kept = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "archiveKept"));
         const char *delivery = json_text(x, "delivery");
         if (*delivery && strcmp(delivery, "direct") && strcmp(delivery, "torbox")) { cJSON_Delete(o); return -1; }
         if (!strcmp(delivery, "torbox")) {

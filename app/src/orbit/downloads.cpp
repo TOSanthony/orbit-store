@@ -107,12 +107,6 @@ float location_height(const std::vector<std::string> &lines)
 
 DownloadsScreen::DownloadsScreen(Context &context) : Screen(context)
 {
-    xb::keyboard_look(password_keyboard_.style, false);
-    password_keyboard_.set_azerty(ctx_.azerty);
-    password_keyboard_.style.bindings = hui::ui::KeyboardBindings::standard();
-    password_keyboard_.style.max_length = 128;
-    password_keyboard_.style.done_label = tr("Retry extraction");
-    password_keyboard_.set_bounds({320.0f, 590.0f, 1280.0f, 400.0f});
 }
 
 int DownloadsScreen::count(JobView view) const
@@ -156,8 +150,6 @@ std::vector<DownloadsScreen::RowAction> DownloadsScreen::actions_for(const Job &
                           : job.status == "error" ? tr("Retry download")
                                                   : tr("Resume");
     const char *action = job_active(job) ? "pause" : job.status == "error" ? "retry" : "resume";
-    if (job.can_enter_archive_password)
-        return {{tr("Enter archive password"), "archive-password"}, {primary, action}, {tr("Cancel"), "dialog"}};
     if (job.can_refresh_link)
         return {{primary, action}, {tr("Refresh download link"), "refresh-link"}, {tr("Cancel"), "dialog"}};
     return {{primary, action}, {tr("Cancel"), "dialog"}};
@@ -197,24 +189,10 @@ Intent DownloadsScreen::update(const InputFrame &input, float dt, Feedback &feed
 {
     if (install_open_) { ctx_.store.set_fast(true); return focused ? update_installation(input, feedback) : Intent{}; }
     if (clear_open_) { ctx_.store.set_fast(true); return focused ? update_clear(input, feedback) : Intent{}; }
-    // The password's keys: Crossbar's panel on the right, or the Store's under the question.
-    const bool crossbar = look::is(look::Interface::crossbar);
-    xb::keyboard_look(password_keyboard_.style, crossbar);
-    password_keyboard_.set_azerty(ctx_.azerty);
-    password_keyboard_.style.max_length = 128;
-    password_keyboard_.style.done_label = tr("Retry extraction");
-    password_keyboard_.set_bounds(crossbar ? xb::keyboard_keys() : ui::Rect{320.0f, 590.0f, 1280.0f, 400.0f});
-    if (crossbar)
+    if (look::is(look::Interface::crossbar))
         return update_crossbar(input, dt, feedback, focused);
     if (look::is(look::Interface::panorama))
-    {
-        pano::keyboard_look(password_keyboard_.style);
-        password_keyboard_.set_azerty(ctx_.azerty);
-        password_keyboard_.style.max_length = 128;
-        password_keyboard_.style.done_label = tr("Retry extraction");
-        password_keyboard_.set_bounds(pano::keyboard_keys());
         return update_panorama(input, dt, feedback, focused);
-    }
     return update_store(input, dt, feedback, focused);
 }
 
@@ -240,24 +218,7 @@ Intent DownloadsScreen::update_store(const InputFrame &input, float dt, Feedback
         if (dialog_error_.empty()) dialog_open_ = false;
     }
 
-    if (focused && password_open_)
-    {
-        const auto event = password_keyboard_.handle(input, feedback);
-        for (int i = 0; i < password_keyboard_.erased() && !password_.empty(); ++i) {
-            auto pos = password_.size() - 1;
-            while (pos && (static_cast<unsigned char>(password_[pos]) & 0xc0) == 0x80) --pos;
-            password_.resize(pos);
-        }
-        if (password_.size() + password_keyboard_.typed().size() <= 128)
-            password_ += password_keyboard_.typed();
-        password_keyboard_.set_length(static_cast<int>(password_.size()));
-        if (event == hui::ui::Event::cancelled || (event == hui::ui::Event::activated && !password_.empty())) {
-            if (event == hui::ui::Event::activated)
-                ctx_.store.job_action(password_job_, "archive-password", false, password_);
-            password_.clear(); password_job_.clear(); password_open_ = false;
-        }
-    }
-    else if (focused && dialog_open_)
+    if (focused && dialog_open_)
     {
         if (input.is_pressed(Action::back) && !busy)
         {
@@ -427,12 +388,6 @@ Intent DownloadsScreen::update_store(const InputFrame &input, float dt, Feedback
                     install_open_ = true; install_job_ = job.id; install_package_ = 0; install_confirm_.clear(); install_reading_ = 0;
                     feedback.play(hui::audio::Cue::modal_open);
                 }
-                else if (std::string_view(action.action) == "archive-password")
-                {
-                    password_.clear(); password_job_ = job.id; password_open_ = true;
-                    password_keyboard_.enter(); password_keyboard_.set_length(0);
-                    feedback.play(hui::audio::Cue::modal_open);
-                }
                 else if (std::string_view(action.action) == "view-zero")
                 {
                     intent.toast="This cancelled transfer is saved in Orbit Zero on your computer.";
@@ -470,11 +425,6 @@ Intent DownloadsScreen::update_store(const InputFrame &input, float dt, Feedback
     scroll_.update(dt, 11.0f);
     dialog_in_.target = dialog_open_ ? 1.0f : 0.0f;
     dialog_in_.update(dt, 16.0f);
-    password_keyboard_.set_azerty(ctx_.azerty);
-    password_keyboard_.style.space_label = tr("Space");
-    password_keyboard_.style.done_label = tr("Retry extraction");
-    password_keyboard_.set_active(password_open_);
-    password_keyboard_.update(dt);
     return intent;
 }
 
@@ -612,8 +562,7 @@ void DownloadsScreen::draw(Frame &frame, bool focused) const
             status = tr(job.delivery_phase.c_str());
         const ui::Color status_ink = job.status == "error"      ? ui::color::bad
                                      : job.status == "complete" ? ui::color::ok
-                                     : job.status == "downloading" || job.status == "verifying" ||
-                                               job.status == "extracting"
+                                     : job.status == "downloading" || job.status == "verifying"
                                          ? ui::Color::rgb(0xd0d0d0)
                                          : ui::color::text2;
         const float status_width = type.regular.measure(status, 16.0f);
@@ -644,9 +593,6 @@ void DownloadsScreen::draw(Frame &frame, bool focused) const
         ui::text_fit(list, type.regular, meta, tx, row.y + kRowPad + 51.0f, 16.0f, info_width,
                      ui::color::text3);
 
-        // While extracting, the bar shows the extraction; Orbit Zero sends the
-        // files inside an archive, which can total more than the download.
-        const bool extracting = job.status == "extracting";
         // A game update the console is installing, or whose install failed (see game_update_jobs).
         const bool installing = job.status == "complete" && job.install_state == "installing";
         const bool install_failed = job.status == "complete" && job.install_state == "failed";
@@ -662,7 +608,6 @@ void DownloadsScreen::draw(Frame &frame, bool focused) const
                          : job.status == "complete" ? ui::color::ok
                                                     : ui::color::action);
         const std::string left = installing ? std::string(tr("Installing")) + " \xC2\xB7 " + i18n::percent(progress * 100.0)
-                                 : extracting ? std::string(tr("Extracting")) + " \xC2\xB7 " + i18n::percent(progress * 100.0)
                                  : (job.delivery=="zero" ? std::string("To PS5 ") : std::string()) + format_bytes(job.received) + " / " + format_bytes(total) +
                                  " \xC2\xB7 " + i18n::percent(progress * 100.0);
         const float transfer_y = row.y + kRowPad + 104.0f;
@@ -752,16 +697,6 @@ void DownloadsScreen::draw(Frame &frame, bool focused) const
         ui::text_fit(list, type.regular, tr(ctx_.store.action().error), ui::kGutter + 760.0f,
                      kChipsY + 28.0f, 17.0f, 1060.0f - ui::kGutter, ui::color::bad);
 
-    if (password_open_) {
-        auto &overlay = frame.overlay;
-        overlay.rounded_rect({0, 0, 1920, 1080}, 0, ui::color::night0.with_alpha(0.9f));
-        ui::text_fit(overlay, type.light, tr("Enter archive password"), 320, 395, 46, 1280, ui::color::text);
-        ui::paragraph(overlay, type.regular, tr("Retry extraction using the downloaded archive. Nothing will be downloaded again."),
-                      320, 450, 24, 1280, 36, ui::color::text2, 2);
-        ui::text_fit(overlay, type.regular, std::string(password_.size(), '*'), 320, 540, 28, 1280, ui::color::text);
-        hui::ui::Canvas canvas{overlay, ctx_.fonts, frame.glass_texture, ctx_.clock};
-        password_keyboard_.draw(canvas);
-    }
     // ---- the cancel dialog ----
     if (dialog_in_.value > 0.01f)
     {
@@ -809,7 +744,7 @@ std::vector<hui::ui::Hint> DownloadsScreen::hints() const
         return crossbar_hints();
     if (look::is(look::Interface::panorama))
         return panorama_hints();
-    if (dialog_open_ || password_open_)
+    if (dialog_open_)
         return {{hui::ui::Button::cross, tr("Select")}, {hui::ui::Button::circle, tr("Go back")}};
     std::vector<hui::ui::Hint> hints;
     if (on_views_)
@@ -872,9 +807,7 @@ void job_row(const Snapshot &state, const Job &job, xb::Row &row)
     const std::string status = job.status == "complete" ? tr("Complete") : tr(status_label(job.status));
     // The design's tags: the running download in white, problems in amber,
     // where it downloads in lilac, other states plain; waiting and history rows have none.
-    if (job.can_enter_archive_password)
-        row.tag = tr("Archive");
-    else if (job.status == "error")
+    if (job.status == "error")
     {
         row.tag = status;
         row.tag_kind = xb::Tag::warn;
@@ -894,9 +827,8 @@ void job_row(const Snapshot &state, const Job &job, xb::Row &row)
         row.tag = status;
         row.tag_kind = xb::Tag::light;
     }
-    else if (job.status == "verifying" || job.status == "retrying" || job.status == "inspecting" || job.status == "extracting")
+    else if (job.status == "verifying" || job.status == "retrying")
         row.tag = status;
-    const bool extracting = job.status == "extracting";
     const auto amounts = job_progress(job);
     const double done = amounts.done, total = amounts.total;
     const Drive *drive = nullptr;
@@ -949,8 +881,7 @@ void job_row(const Snapshot &state, const Job &job, xb::Row &row)
     }
     else if (total > 0.0)
     {
-        detail = (extracting ? std::string(tr("Extracting")) + " \xC2\xB7 " : std::string()) +
-                 tr("{done} of {total}", {{"done", format_bytes(done)}, {"total", format_bytes(total)}});
+        detail = tr("{done} of {total}", {{"done", format_bytes(done)}, {"total", format_bytes(total)}});
         if (job.speed > 0.0 && job.status == "downloading")
             detail += " \xC2\xB7 " + tr("{speed}/s \xC2\xB7 {minutes} min remaining",
                                         {{"speed", format_bytes(job.speed)},
@@ -1053,8 +984,6 @@ std::vector<DownloadsScreen::XbAction> DownloadsScreen::crossbar_actions(const J
             icon = icons::Icon::play;
         else if (action == "retry" || action == "refresh-link")
             icon = action == "retry" ? icons::Icon::refresh : icons::Icon::link;
-        else if (action == "archive-password")
-            icon = icons::Icon::key;
         else if (action == "remove")
             icon = icons::Icon::history;
         else if (action == "dialog")
@@ -1205,15 +1134,6 @@ Intent DownloadsScreen::run_action(const Job &job, const std::string &action, Fe
             intent.id = game->id;
         }
     }
-    else if (action == "archive-password")
-    {
-        password_.clear();
-        password_job_ = job.id;
-        password_open_ = true;
-        password_keyboard_.enter();
-        password_keyboard_.set_length(0);
-        feedback.play(hui::audio::Cue::modal_open);
-    }
     else if (action == "clear-history")
         open_clear(job_view(job), feedback);
     else if (action == "view-zero")
@@ -1242,7 +1162,7 @@ Intent DownloadsScreen::run_action(const Job &job, const std::string &action, Fe
 Intent DownloadsScreen::update_crossbar(const InputFrame &input, float dt, Feedback &feedback, bool focused)
 {
     Intent intent;
-    if (password_open_ || dialog_open_)
+    if (dialog_open_)
     {
         // Store's dialogs and keyboard, with their own answers.
         intent = update_store(input, dt, feedback, focused);
@@ -1399,24 +1319,10 @@ void DownloadsScreen::draw_crossbar(Frame &frame) const
         band.focus = dialog_button_;
         xb::draw_band(ctx_, frame.overlay, band, dialog_in_.value);
     }
-    if (password_open_)
-    {
-        // The design's keyboard panel, labelled with the game.
-        std::string label = tr("Enter archive password");
-        for (const Job &job : ctx_.store.state().jobs)
-            if (job.id == password_job_)
-            {
-                const Game *game = game_for(ctx_.store.state(), job);
-                label += " \xC2\xB7 " + (game != nullptr ? game->title : !job.title.empty() ? job.title : job.filename);
-            }
-        xb::draw_keyboard(ctx_, frame, password_keyboard_, label, password_, true, 1.0f);
-    }
 }
 
 std::vector<hui::ui::Hint> DownloadsScreen::crossbar_hints() const
 {
-    if (password_open_)
-        return {{hui::ui::Button::square, tr("Delete")}, {hui::ui::Button::circle, tr("Close")}};
     if (dialog_open_)
         return {{hui::ui::Button::cross, tr("Select")}, {hui::ui::Button::circle, tr("Go back")}};
     if (xb_menu_.open)
@@ -1458,7 +1364,7 @@ bool DownloadsScreen::page(int step)
 {
     // L1 and R1 jump between Panorama's groups, then on to the next section.
     // Cinema shows Store's Downloads, where they switch the app's tabs.
-    if (!look::is(look::Interface::panorama) || pn_bar_open_ || dialog_open_ || password_open_)
+    if (!look::is(look::Interface::panorama) || pn_bar_open_ || dialog_open_)
         return false;
     const pano::Page page = panorama_page();
     int next = pano_.focus.group + step;
@@ -1521,7 +1427,7 @@ pano::Page DownloadsScreen::panorama_page() const
             // The first download, large; beside it its actions, unless it's
             // simply running (then the next downloads take their place).
             const bool plain = view == JobView::active && lead.status == "downloading" && !lead.can_refresh_link &&
-                               !lead.can_enter_archive_password && lead.delivery != "torbox";
+                               lead.delivery != "torbox";
             std::vector<int> actions;
             if (!plain)
             {
@@ -1688,7 +1594,6 @@ pano::Page DownloadsScreen::panorama_page() const
             }
             tile.bar = row.bar;
             tile.bar_bad = job.status == "error";
-            tile.bar_warn = job.can_enter_archive_password;
             const bool big = e.index == 0;
             if (!big)
             {
@@ -1699,8 +1604,7 @@ pano::Page DownloadsScreen::panorama_page() const
             // The first: its state as the kicker, its amounts (or the problem) under its name.
             tile.dim = 0.28f;
             tile.label_size = 28.0f;
-            const bool running = job.status == "downloading" || job.status == "extracting" || job.status == "verifying" ||
-                                 job.status == "inspecting";
+            const bool running = job.status == "downloading" || job.status == "verifying";
             const Game *game = row.game;
             const Release *release = release_for(game, job);
             // A download simply running says it with its percentage; the others name their state.
@@ -1770,7 +1674,7 @@ pano::AppBar DownloadsScreen::panorama_bar(const Job &job) const
 Intent DownloadsScreen::update_panorama(const InputFrame &input, float dt, Feedback &feedback, bool focused)
 {
     Intent intent;
-    if (password_open_ || dialog_open_)
+    if (dialog_open_)
     {
         // Store's questions and keyboard, with their own answers.
         intent = update_store(input, dt, feedback, focused);
@@ -1843,8 +1747,6 @@ Intent DownloadsScreen::update_panorama(const InputFrame &input, float dt, Feedb
     pn_bar_in_.update(dt, look::prefs().reduced_motion ? 40.0f : 16.0f);
     dialog_in_.target = dialog_open_ ? 1.0f : 0.0f;
     dialog_in_.update(dt, 16.0f);
-    password_keyboard_.set_active(password_open_);
-    password_keyboard_.update(dt);
     return intent;
 }
 
@@ -1852,19 +1754,6 @@ void DownloadsScreen::draw_panorama(Frame &frame) const
 {
     hui::gfx::DrawList &list = frame.scene;
     const Snapshot &state = ctx_.store.state();
-    if (password_open_)
-    {
-        // The password as the title, the keys below.
-        std::string label = tr("Enter archive password");
-        for (const Job &j : state.jobs)
-            if (j.id == password_job_)
-            {
-                const Game *g = game_for(state, j);
-                label += " \xC2\xB7 " + (g != nullptr ? g->title : !j.title.empty() ? j.title : j.filename);
-            }
-        pano::draw_keyboard(ctx_, frame, password_keyboard_, label, password_, {}, true);
-        return;
-    }
     const pano::Page page = panorama_page();
     pano::draw_header(ctx_, list, pano::lower(tr("Downloads")), pano_.scroll() * 0.35f);
     if (state.jobs.empty())
@@ -1903,8 +1792,6 @@ void DownloadsScreen::draw_panorama(Frame &frame) const
 
 std::vector<hui::ui::Hint> DownloadsScreen::panorama_hints() const
 {
-    if (password_open_)
-        return {{hui::ui::Button::square, tr("Delete")}, {hui::ui::Button::circle, tr("Close")}};
     if (dialog_open_)
         return {};
     if (pn_bar_open_)

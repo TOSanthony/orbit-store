@@ -157,13 +157,13 @@ void fact_icon(hui::gfx::DrawList &list, const ui::Type &type, FactIcon icon, fl
     }
 }
 
-// Disk images (exFAT, FFPKG) land on the disk as they are; ZIP and PKG are downloads.
+// Disk images (exFAT, FFPKG) from older catalogue entries land on the disk as
+// they are; PKG releases are downloads.
 FactIcon size_icon(const Release &release)
 {
     std::string upper = release.format;
     for (char &c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    const bool disk_image = release.compression.empty() &&
-        (upper == "EXFAT" || upper == "FFPKG" || upper == "FFPFSC");
+    const bool disk_image = upper == "EXFAT" || upper == "FFPKG" || upper == "FFPFSC";
     return disk_image ? FactIcon::disk : FactIcon::download;
 }
 
@@ -181,10 +181,7 @@ std::vector<Fact> about_facts(const Game &game, const Release &release)
     facts.push_back({FactIcon::source, tr("Source"), release.provider});
     if (!release.version.empty()) facts.push_back({FactIcon::version, tr("Version"), release.version});
     if (!release.region.empty()) facts.push_back({FactIcon::globe, tr("Region"), release.region});
-    facts.push_back({release.compression.empty() ? FactIcon::disk : FactIcon::download,
-                     release.compression.empty() ? tr("Download size") : tr("Compressed"), format_bytes(release.size_bytes)});
-    if (!release.compression.empty() && release.extracted_bytes > 0)
-        facts.push_back({FactIcon::disk, tr("Installed"), format_bytes(release.extracted_bytes)});
+    facts.push_back({size_icon(release), tr("Download size"), format_bytes(release.size_bytes)});
     return facts;
 }
 
@@ -548,9 +545,6 @@ GamePage::Layout GamePage::compose(hui::gfx::DrawList *list, Sheet sheet, bool f
         const float notes_top=y;
         if (!firmware_warning(release, state.system.firmware).empty()) {
             paragraph(firmware_warning(release, state.system.firmware),116,y,width_notes,20,ui::color::text); y+=16;
-        }
-        if (!release.compression.empty()) {
-            paragraph(tr("Compressed download. Orbit checks the files and available space before extraction. A password may be required."),116,y,width_notes,20); y+=16;
         }
         if (!download_notes(release, ctx_.store.state().library_games()).empty()) { paragraph(download_notes(release, ctx_.store.state().library_games()),116,y,width_notes,20); y+=16; }
         if (now.show_download && release.browser_available && !torbox_)
@@ -1006,8 +1000,6 @@ std::vector<std::string> GamePage::situation(const Release &release, const Offer
     std::vector<std::string> notes;
     if (const std::string warning = firmware_warning(release, state.system.firmware); !warning.empty())
         notes.push_back(warning);
-    if (!release.compression.empty())
-        notes.push_back(tr("Compressed download. Orbit checks the files and available space before extraction. A password may be required."));
     if (now.show_download && (torbox_ || (state.debrid.connected && !state.debrid.supports(release))))
         notes.push_back(delivery_note(release));
     if (now.collection.library != nullptr)
@@ -1726,9 +1718,7 @@ void GamePage::draw_cinema(Frame &frame) const
     if (game->release_date.size() >= 4)
         kicker += (kicker.empty() ? "" : " \xC2\xB7 ") + game->release_date.substr(0, 4);
     kicker += (kicker.empty() ? "" : " \xC2\xB7 ") + std::string(release.platform == "ps4" ? "PS4" : "PS5");
-    if (!release.compression.empty())
-        kicker += " \xC2\xB7 " + format_label(release);
-    else if (release.browser_available)
+    if (release.browser_available)
         kicker += " \xC2\xB7 " + release.provider;
     cn::kick(ctx_, list, 100.0f, 150.0f, kicker, 20.0f);
     const auto &title_font = ui::face(type.cinema, type.semibold, game->title);
@@ -2123,7 +2113,7 @@ pano::Page GamePage::panorama_page() const
     if (game->release_date.size() >= 4)
         meta += (meta.empty() ? "" : " \xC2\xB7 ") + game->release_date.substr(0, 4);
     meta += (meta.empty() ? "" : " \xC2\xB7 ") + std::string(release.platform == "ps4" ? "PS4" : "PS5");
-    meta += " \xC2\xB7 " + (release.compression.empty() ? release.provider : format_label(release));
+    meta += " \xC2\xB7 " + release.provider;
     download.below_rows = pano::kRows;
     download.below = [this, id, note, warn, meta](hui::gfx::DrawList &list, float x, float top, float width)
     {

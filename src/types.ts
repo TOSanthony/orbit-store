@@ -1,5 +1,5 @@
 import type { Installation } from "./Installation";
-import { formatNumber, t } from "./i18n";
+import { formatNumber } from "./i18n";
 export interface AddonRequirements {
   titleIds: string[];
   edition?: string | null;
@@ -27,12 +27,7 @@ export interface Release extends AddonIdentity {
   sizeBytes: number;
   provider: string;
   sourceId: SourceId;
-  format: "FFPFSC" | "exFAT" | "FPKG" | "PKG" | "Game folder" | "Unknown";
-  // Downloaded as an archive and extracted on the drive; format is what's inside.
-  compression?: "zip" | "7z" | "rar";
-  archivePassword?: string;
-  extractedBytes?: number;
-  archiveContents?: "unverified";
+  format: "FPKG" | "PKG" | "Game folder" | "Unknown";
   notes?: string;
   region?: "EUR" | "USA" | "JPN" | "ASIA" | null;
   version: string | null;
@@ -161,8 +156,6 @@ export interface Job extends AddonIdentity {
     | "paused"
     | "retrying"
     | "verifying"
-    | "inspecting"
-    | "extracting"
     | "complete"
     | "cancelled"
     | "error";
@@ -174,13 +167,7 @@ export interface Job extends AddonIdentity {
   verification: string;
   canRefreshLink?: boolean;
   installState?: string; // an update or DLC: "installing" while the console installs it
-  compression?: string;
-  canEnterArchivePassword?: boolean;
-  extracted?: number;
-  extractTotal?: number;
-  detectedFormat?: string;
   output?: string;
-  archiveKept?: boolean;
 }
 export interface LibraryGame {
   titleId: string;
@@ -259,7 +246,7 @@ export interface LibraryDrive {
   usedBytes: number;
 }
 // Files: what is on the PS5's drives, by drive and path relative to its top.
-export type FileType = "folder" | "game" | "archive" | "package" | "image" | "file";
+export type FileType = "folder" | "game" | "package" | "image" | "file";
 export interface FileEntry {
   name: string;
   folder: boolean;
@@ -279,9 +266,8 @@ export interface FileListing {
 }
 export interface FileOperation {
   id: string;
-  action: "copy" | "move" | "delete" | "unpack" | "install" | "measure";
-  // password: an archive needs one that Orbit doesn't have.
-  state: "measuring" | "running" | "paused" | "password" | "complete" | "failed" | "cancelled";
+  action: "copy" | "move" | "delete" | "install" | "measure";
+  state: "measuring" | "running" | "paused" | "complete" | "failed" | "cancelled";
   name: string;
   storageId: string;
   path: string;
@@ -316,7 +302,6 @@ export interface System {
   paired: boolean;
   stateHealthy: boolean;
   preferredStorage: string;
-  deleteArchives?: boolean;
   downloadNotifications?: boolean;
   notificationEvents?: Record<NotificationEvent, boolean>;
   deletePackages?: boolean;
@@ -355,13 +340,8 @@ export interface AutoStart {
   homebrewLauncher?: { installed: boolean; listed: boolean; managed: boolean };
   etaHEN?: { installed: boolean };
 }
-// "7z · exFAT" for a compressed disk image, "ZIP · Game" for an archive of a game
-// folder (an archive can only hold one), otherwise the format.
-export function formatLabel(r: Pick<Release, "format" | "compression">) {
-  if (!r.compression) return r.format;
-  const kind = r.compression === "7z" ? "7z" : r.compression.toUpperCase();
-  if (r.format === "Unknown") return kind;
-  return `${kind} · ${r.format === "Game folder" ? t("Game") : r.format}`;
+export function formatLabel(r: Pick<Release, "format">) {
+  return r.format;
 }
 const tenths = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 // 49.4 GB in English, 49,4 GB in German, 49,4 ГБ in Russian, 49,4 Go in French.

@@ -481,7 +481,7 @@ bool nas_best_update(const char *title_id, const char *newer_than, const char *s
             const char *v = json_text(view, "version");
             size_t name = strlen(r->filename);
             bool ps4 = !strncmp(r->title_id, "CUSA", 4);
-            if (!(ps4 ? patchfeed_app_version_valid(v) : patchfeed_version_valid(v)) || r->compression[0] || r->size <= 0 || name < 5 ||
+            if (!(ps4 ? patchfeed_app_version_valid(v) : patchfeed_version_valid(v)) || r->size <= 0 || name < 5 ||
                 strcasecmp(r->filename + name - 4, ".pkg"))
                 continue;
             /* The same version Sony offers is taken from the NAS too when the index gives its checksum,
@@ -513,7 +513,7 @@ size_t nas_dlc_list(const char *title_id, Release *out, size_t max) {
             const cJSON *view = cJSON_GetArrayItem(orbit.nas_catalog, (int)i);
             size_t name = strlen(r->filename);
             if (!view || strcasecmp(r->title_id, title_id) || strcmp(json_text(view, "tagline"), "DLC") ||
-                r->compression[0] || r->size <= 0 || name < 5 || strcasecmp(r->filename + name - 4, ".pkg"))
+                r->size <= 0 || name < 5 || strcasecmp(r->filename + name - 4, ".pkg"))
                 continue;
             out[found++] = *r;
         }

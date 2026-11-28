@@ -911,109 +911,6 @@ static bool retryable(long status, CURLcode rc) {
            rc == CURLE_OPERATION_TIMEDOUT || rc == CURLE_RECV_ERROR || rc == CURLE_PARTIAL_FILE ||
            rc == CURLE_SEND_ERROR || rc == CURLE_GOT_NOTHING;
 }
-typedef struct {
-    Job *job;
-    double started;
-} ExtractionProgress;
-static void extraction_progress(void *context, int64_t written) {
-    ExtractionProgress *p = context;
-    double elapsed = seconds() - p->started;
-    pthread_mutex_lock(&orbit.mutex);
-    p->job->extracted = written;
-    p->job->speed = elapsed > 0.5 ? (double)written / elapsed : 0;
-    pthread_mutex_unlock(&orbit.mutex);
-#ifdef ORBIT_TEST
-    /* Lets tests pause, cancel or stop Orbit while an extraction is running. */
-    const char *delay = getenv("ORBIT_TEST_EXTRACT_DELAY_MS");
-    if (delay) {
-        struct timespec pause = {.tv_sec = atoi(delay) / 1000, .tv_nsec = (atoi(delay) % 1000) * 1000000L};
-        nanosleep(&pause, NULL);
-    }
-#endif
-}
-/* The verified archive is still `partial`. Extract it, then delete it or keep it
- * under its own name, as the setting asks. 0 when complete, 1 when paused. */
-static int extract_job(Job *j, int dir, const char *partial, char *note, size_t note_cap,
-                       char *error, size_t cap) {
-    char path[540], folder[160];
-    snprintf(path, sizeof path, "%s/homebrew", j->root);
-    /* Several top-level entries go into one folder named after the archive. */
-    copy_text(folder, sizeof folder, j->filename);
-    char *dot = strrchr(folder, '.');
-    if (dot && dot != folder) *dot = 0;
-    pthread_mutex_lock(&orbit.mutex);
-    copy_text(j->status, sizeof j->status, j->release.archive_unverified ? "inspecting" : "extracting");
-    j->extracted = 0;
-    j->speed = 0;
-    j->output[0] = 0;
-    bool keep = !orbit.delete_archives;
-    state_save_locked();
-    diagnostics_event_locked("extract-start", j, 0, 0);
-    pthread_mutex_unlock(&orbit.mutex);
-    ExtractionProgress progress = {j, seconds()};
-    Extraction x = {.dir = dir, .path = path, .archive = partial, .job_id = j->id,
-                    .compression = j->release.compression, .folder = folder,
-                    .password = j->archive_password[0] ? j->archive_password : j->release.archive_password,
-                    .expected = j->release.extracted_size, .pause = &j->pause,
-                    .cancel = &j->cancel, .stop = &orbit.stop,
-                    .progress = extraction_progress, .context = &progress};
-    while (pthread_mutex_trylock(&extraction_mutex)) {
-        if (j->pause || j->cancel || orbit.stop) return 1;
-        struct timespec wait = {.tv_sec = 0, .tv_nsec = 50000000};
-        nanosleep(&wait, NULL);
-    }
-    int rc = 0;
-    if (j->release.archive_unverified) {
-        int64_t inspected = 0;
-        char format[12];
-        rc = inspect_archive(&x, &inspected, format, error, cap);
-        if (!rc) {
-            struct statvfs fs;
-            uint64_t free_bytes = fstatvfs(dir, &fs) ? 0 : (uint64_t)fs.f_bavail * (fs.f_frsize ? fs.f_frsize : fs.f_bsize);
-#ifdef ORBIT_TEST
-            const char *limited = getenv("ORBIT_TEST_EXTRACT_FREE_BYTES");
-            if (limited) free_bytes = strtoull(limited, NULL, 10);
-#endif
-            Storage destination = {.device = j->device, .inode = j->inode};
-            copy_text(destination.id, sizeof destination.id, j->storage_id);
-            copy_text(destination.root, sizeof destination.root, j->root);
-            pthread_mutex_lock(&orbit.mutex);
-            j->inspected_size = inspected;
-            copy_text(j->inspected_format, sizeof j->inspected_format, format);
-            uint64_t pending = storage_pending_locked(&destination, j);
-            if (pending > free_bytes || (uint64_t)inspected > free_bytes - pending ||
-                16 * 1024 * 1024 > free_bytes - pending - (uint64_t)inspected) {
-                copy_text(error, cap, "Not enough free space for the archive's contents. Free space and resume; the archive was kept.");
-                rc = -1;
-            } else {
-                x.expected = inspected;
-                copy_text(j->status, sizeof j->status, "extracting");
-            }
-            state_save_locked();
-            pthread_mutex_unlock(&orbit.mutex);
-        }
-    }
-    if (!rc) rc = extract_archive(&x, error, cap);
-    pthread_mutex_unlock(&extraction_mutex);
-    if (rc) {
-        pthread_mutex_lock(&orbit.mutex);
-        j->extracted = 0; /* The staging folder is gone; nothing is reserved by it. */
-        pthread_mutex_unlock(&orbit.mutex);
-        return rc;
-    }
-    bool kept = keep && !extract_publish_file(dir, partial, dir, j->filename);
-    if (!keep) unlinkat(dir, partial, 0);
-    else if (!kept)
-        snprintf(note, note_cap, "Extracted. %s was in use, so the archive was kept as %s.",
-                 j->filename, partial);
-    fsync(dir);
-    pthread_mutex_lock(&orbit.mutex);
-    copy_text(j->output, sizeof j->output, x.output);
-    j->archive_kept = kept;
-    j->archive_ready = false;
-    pthread_mutex_unlock(&orbit.mutex);
-    return 0;
-}
 static void run_job(Job *j) {
     Release resolved = j->release;
     Release *r = &resolved;
@@ -1043,19 +940,6 @@ static void run_job(Job *j) {
         goto finish;
     }
     struct stat st;
-    if (j->archive_ready) {
-        /* Downloaded and verified earlier; only the extraction is repeated. */
-        int archive = openat(dir, partial, O_RDONLY | O_NOFOLLOW);
-        bool intact = archive >= 0 && !fstat(archive, &st) && S_ISREG(st.st_mode) && st.st_size == r->size;
-        if (archive >= 0) close(archive);
-        if (!intact) {
-            copy_text(t.error, sizeof t.error,
-                      "The downloaded archive is missing or changed. Delete it and download again.");
-            goto finish;
-        }
-        done = !extract_job(j, dir, partial, note, sizeof note, t.error, sizeof t.error);
-        goto finish;
-    }
     if (fstatat(dir, j->filename, &st, AT_SYMLINK_NOFOLLOW) == 0) {
         copy_text(t.error, sizeof t.error,
                   "Destination file already exists. It will not be overwritten.");
@@ -1108,8 +992,6 @@ static void run_job(Job *j) {
         if (unallocated < disk_remaining)
             disk_remaining = unallocated;
     }
-    /* The archive stays until its files are extracted next to it. */
-    if (r->compression[0]) disk_remaining += (uint64_t)r->extracted_size;
     if (fstatvfs(t.fd, &fs) || (uint64_t)fs.f_bavail * (fs.f_frsize ? fs.f_frsize : fs.f_bsize) <
                                    disk_remaining + 16 * 1024 * 1024) {
         copy_text(t.error, sizeof t.error, "Not enough free space to finish this download.");
@@ -1295,20 +1177,6 @@ static void run_job(Job *j) {
         goto finish;
     if (!storage_matches(j)) {
         copy_text(t.error, sizeof t.error, "Destination disconnected before finalization.");
-        goto finish;
-    }
-    if (r->compression[0]) {
-        close(t.fd);
-        t.fd = -1;
-        pthread_mutex_lock(&orbit.mutex);
-        j->archive_ready = true;
-        int persisted = state_save_locked();
-        pthread_mutex_unlock(&orbit.mutex);
-        if (persisted) {
-            copy_text(t.error, sizeof t.error, "Could not persist the verified archive.");
-            goto finish;
-        }
-        done = !extract_job(j, dir, partial, note, sizeof note, t.error, sizeof t.error);
         goto finish;
     }
     if (linkat(dir, partial, dir, j->filename, 0)) {

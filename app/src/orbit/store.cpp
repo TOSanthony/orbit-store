@@ -167,7 +167,7 @@ void Store::download(const std::string &release_id, const std::string &storage_i
     signal_.notify();
 }
 
-void Store::job_action(const std::string &job_id, const std::string &action, bool delete_partial, const std::string &password)
+void Store::job_action(const std::string &job_id, const std::string &action, bool delete_partial)
 {
     if (is_game_update_job(job_id))
     {
@@ -194,7 +194,6 @@ void Store::job_action(const std::string &job_id, const std::string &action, boo
         command.kind = Command::Kind::job_action;
         command.a = job_id;
         command.b = action;
-        command.password = password;
         command.flag = delete_partial;
         commands_.push_back(std::move(command));
     }
@@ -1378,21 +1377,6 @@ void Store::run_setting(Command &command)
             });
         break;
     }
-    case Setting::archives:
-    {
-        api::Result<bool> result = client_.set_delete_archives(command.flag);
-        error = result.status == 404 ? tr("Update the download service to change this here.") : result.error;
-        if (result.ok())
-        {
-            inbox_.post(
-                [this, enabled = result.value]()
-                {
-                    state_.system.delete_archives = enabled;
-                    ++state_.serial;
-                });
-        }
-        break;
-    }
     case Setting::sources:
     {
         std::vector<std::string> enabled;
@@ -1780,8 +1764,7 @@ bool Store::run_next_action()
     else
     {
         api::Result<std::vector<Job>> result =
-            client_.job_action(command.a, command.b, command.flag, command.password);
-        command.password.clear();
+            client_.job_action(command.a, command.b, command.flag);
         if (result.ok())
         {
             jobs = std::move(result.value);

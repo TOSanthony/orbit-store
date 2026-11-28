@@ -110,7 +110,6 @@ std::vector<SettingsScreen::XbEntry> SettingsScreen::section_entries() const
         if (state.system.has_download_connections)
             out.push_back({'C', 0});
         for (int i = 0; i < 4; ++i) out.push_back({'R', i});
-        out.push_back({'k', 0});
         if (state.system.has_auto_install_packages)
             out.push_back({'I', 0});
         if (state.system.has_delete_packages)
@@ -427,17 +426,6 @@ xb::List SettingsScreen::rows_of(const std::vector<XbEntry> &entries) const
             row.value = std::to_string(state.system.concurrent_downloads);
             row.text = tr("Choose 1–8 games. One by default. Lowering the limit lets current downloads finish.");
             if (result.setting == Setting::download_limit && !result.error.empty())
-                row.detail = tr(std::string_view(result.error));
-            break;
-        case 'k':
-            row.icon = icons::Icon::archive;
-            row.title = tr("Keep archives after extracting");
-            row.toggle = state.system.delete_archives ? 0 : 1;
-            row.sub = state.system.delete_archives
-                          ? tr("ZIP, 7z and RAR downloads are extracted on the drive. The archive is deleted once its files are in place.")
-                          : tr("ZIP, 7z and RAR downloads are extracted on the drive. The archive is kept next to its files.");
-            row.off = result.busy && result.setting == Setting::archives;
-            if (result.setting == Setting::archives && !result.error.empty())
                 row.detail = tr(std::string_view(result.error));
             break;
         case 'N':
@@ -1296,9 +1284,6 @@ void SettingsScreen::press(const std::string &key, bool off, const InputFrame &i
         break;
     case 'C':
         menu(14);
-        break;
-    case 'k':
-        act(Kind::archives_toggle, 0, intent, feedback);
         break;
     case 'n':
         act(Kind::notifications_toggle, 0, intent, feedback);

@@ -29,7 +29,7 @@ export function Downloads({
   jobs: Job[];
   games: Game[];
   drives: Storage[];
-  action: (id: string, name: string, remove?: boolean, password?: string) => Promise<void>;
+  action: (id: string, name: string, remove?: boolean) => Promise<void>;
   clearHistory: (status: "complete" | "cancelled") => Promise<void>;
   browse: () => void;
   targetId: string | null;
@@ -49,17 +49,6 @@ export function Downloads({
   const [forget, setForget] = useState(false);
   const [message, setMessage] = useState("");
   const [installationJob, setInstallationJob] = useState("");
-  const [passwordJob, setPasswordJob] = useState<Job | null>(null);
-  const [archivePassword, setArchivePassword] = useState("");
-  async function retryExtraction() {
-    if (!passwordJob || !archivePassword) return;
-    setBusy(passwordJob.id); setError("");
-    try {
-      await action(passwordJob.id, "archive-password", false, archivePassword);
-      setArchivePassword(""); setPasswordJob(null);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(""); }
-  }
   const targetStatus = jobs.find((j) => j.id === targetId)?.status;
   useEffect(() => {
     if (targetId && targetStatus)
@@ -142,22 +131,11 @@ export function Downloads({
       restoreFocus();
     }
   }
-  // The dialogs every layout shares: archive password, cancel or delete, clear history.
+  // The dialogs every layout shares: cancel or delete, clear history.
   const dialogs = (
     <>
       {installationJob && jobs.find(j => j.id === installationJob) && <InstallationDialog
         job={jobs.find(j => j.id === installationJob)!} close={() => { if (!busy) setInstallationJob(""); }} run={run} busy={!!busy} error={error} deletePackages={deletePackages} />}
-      {passwordJob && <Modal title={t("Enter archive password")} close={() => { if (!busy) { setPasswordJob(null); setArchivePassword(""); } }}>
-        <form className="archive-password-form" onSubmit={e => { e.preventDefault(); void retryExtraction(); }}>
-          <h2>{t("Enter archive password")}</h2>
-          <p>{t("Retry extraction using the downloaded archive. Nothing will be downloaded again.")}</p>
-          <label>{t("Archive password")}<input type="password" autoComplete="off" data-initial-focus autoFocus maxLength={128}
-            value={archivePassword} onChange={e => setArchivePassword(e.target.value)} disabled={!!busy} /></label>
-          {error && <p role="alert">{t(error)}</p>}
-          <div className="actions"><button className="primary" type="submit" disabled={!!busy || !archivePassword}>{t("Retry extraction")}</button>
-            <button type="button" disabled={!!busy} onClick={() => { setPasswordJob(null); setArchivePassword(""); }}>{t("Cancel")}</button></div>
-        </form>
-      </Modal>}
       {cancel && (
         <Modal
           title={
@@ -298,11 +276,6 @@ export function Downloads({
           setError("");
           setCancel(job);
         }}
-        password={(job) => {
-          setArchivePassword("");
-          setError("");
-          setPasswordJob(job);
-        }}
         clear={() => setClear(true)}
         browse={browse}
         openLibrary={openLibrary}
@@ -326,11 +299,6 @@ export function Downloads({
           setForget(false);
           setError("");
           setCancel(job);
-        }}
-        password={(job) => {
-          setArchivePassword("");
-          setError("");
-          setPasswordJob(job);
         }}
         clear={(v) => {
           // The clear dialog and its request follow the view.
@@ -441,13 +409,9 @@ export function Downloads({
               "downloading",
               "retrying",
               "verifying",
-              "inspecting",
-              "extracting",
             ].includes(j.status);
-            // While extracting, progress is the extraction's.
-            const extracting = j.status === "extracting";
-            const done = extracting ? j.extracted || 0 : j.received,
-              total = extracting ? j.extractTotal || 0 : j.total;
+            const done = j.received,
+              total = j.total;
             const progress =
               total > 0
                 ? Math.min(100, Math.max(0, (100 * done) / total))
@@ -503,7 +467,6 @@ export function Downloads({
                   />
                   <div className="transfer-meta">
                     <span>
-                      {extracting && `${t("Extracting")} · `}
                       {bytes(done)} / {bytes(total)} ·{" "}
                       {formatNumber(progress / 100, {
                         style: "percent",
@@ -553,9 +516,6 @@ export function Downloads({
                   <InstallationSummary job={j} />
                   <div className="queue-actions">
                     {j.status === "complete" && <button disabled={!!busy} onClick={() => void run(j, "packages")}>{installationLabel(j)}</button>}
-                    {j.canEnterArchivePassword && <button disabled={!!busy || !drive} onClick={() => {
-                      setArchivePassword(""); setError(""); setPasswordJob(j);
-                    }}>{t("Enter archive password")}</button>}
                     {j.status !== "complete" ? (
                       <>
                         <button

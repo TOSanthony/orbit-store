@@ -92,7 +92,6 @@ static const char *reason(const char *error) {
     if (strstr(error, "write") || strstr(error, "persist") || strstr(error, "save")) return "storage-write-failed";
     if (strstr(error, "range") || strstr(error, "Range")) return "range-response-invalid";
     if (strstr(error, "Transfer failed")) return "transfer-failed";
-    if (strstr(error, "archive") || strstr(error, "extract")) return "archive-error";
     return "other-error";
 }
 static Event job_event(const Job *j) {
@@ -101,7 +100,7 @@ static Event job_event(const Job *j) {
     for (size_t i = 0; i < orbit.job_count; i++)
         if (j == &orbit.jobs[i]) e.download = (unsigned)i + 1;
     e.provider = ALLOWED(j->release.source, "archive", "vikingfile", "akirabox", "datanodes", "1fichier");
-    e.status = ALLOWED(j->status, "queued", "downloading", "verifying", "inspecting", "extracting", "retrying", "paused", "cancelled", "complete", "error");
+    e.status = ALLOWED(j->status, "queued", "downloading", "verifying", "retrying", "paused", "cancelled", "complete", "error");
     e.reason = reason(j->error);
     e.attempts = j->attempts;
     e.connections = j->transfer_connections ? (int)j->transfer_connections :

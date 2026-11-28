@@ -157,10 +157,7 @@ export function Details({
     (torbox && !canTorbox) ||
     !!browser?.active ||
     !enough ||
-    !(
-      system?.platform === "ps5" ||
-      (system?.platform === "fixture" && release.id === "ppsa04029-ffpfsc")
-    );
+    !(system?.platform === "ps5");
   useEffect(() => {
     setError("");
     setDownloadAgain(false);
@@ -474,15 +471,9 @@ export function Details({
           </div>
         )}
         <div>
-          <dt>{release.compression ? t("Compressed") : t("Download size")}</dt>
+          <dt>{t("Download size")}</dt>
           <dd>{bytes(release.sizeBytes)}</dd>
         </div>
-        {release.compression && !!release.extractedBytes && (
-          <div>
-            <dt>{t("Installed")}</dt>
-            <dd>{bytes(release.extractedBytes || 0)}</dd>
-          </div>
-        )}
       </dl>
     </>
   );
@@ -501,9 +492,6 @@ export function Details({
     ...(firmwareWarning(release, system) ? [{ key: "firmware", warn: true, text: firmwareWarning(release, system) }] : []),
     ...(destination && !drive && system?.paired
       ? [{ key: "drive-gone", warn: true, text: t("Your selected drive is unavailable. Connect it or choose a save location to continue.") }]
-      : []),
-    ...(showDownload && release.compression
-      ? [{ key: "compressed", text: t("Compressed download. Orbit checks the files and available space before extraction. A password may be required.") }]
       : []),
     ...(showDownload && release.notes ? [{ key: "release", text: release.notes }] : []),
     ...(showDownload && (torbox || (debrid.status?.connected && !canTorbox)) ? [{ key: "method", text: methodNote }] : []),
@@ -962,7 +950,7 @@ export function Details({
       <section ref={page} className={`product native-game cn-game${sheetUp ? " cn-sheet-up" : ""}`} aria-labelledby="product-title">
         <div className="cn-game-page" inert={sheetUp || undefined}>
           <CinemaStage
-            kicker={[game.addonId && game.baseGameTitle, genreName(game.genre || ""), game.releaseDate?.slice(0, 4), gamePlatform(release).toUpperCase(), release.compression ? formatLabel(release).split(" · ")[0] : release.browserAvailable ? release.provider : ""]
+            kicker={[game.addonId && game.baseGameTitle, genreName(game.genre || ""), game.releaseDate?.slice(0, 4), gamePlatform(release).toUpperCase(), release.browserAvailable ? release.provider : ""]
               .filter(Boolean)
               .join(" · ")}
             title={game.title}
@@ -1139,11 +1127,6 @@ export function Details({
                   </div>
                   {/* What the chosen version says about itself, under Version (as in Orbit Zero). */}
                   {firmwareWarning(release, system) && <p className="cn-note warn">{firmwareWarning(release, system)}</p>}
-                  {release.compression && (
-                    <p className="cn-note">
-                      {t("Compressed download. Orbit checks the files and available space before extraction. A password may be required.")}
-                    </p>
-                  )}
                   <AddonInfo item={release} library={library} />
                   {release.notes && <p className="cn-note">{release.notes}</p>}
                   {showDownload && (
@@ -1369,7 +1352,6 @@ export function Details({
           {sheet === "downloads" && downloadSettings}
           <div className="sheet-scroll" data-scroll-region key={sheet}>
             {sheet === "downloads" && firmwareWarning(release, system) && <p className="sheet-note warn">{firmwareWarning(release, system)}</p>}
-            {sheet === "downloads" && release.compression && <p className="sheet-note">{t("Compressed download. Orbit checks the files and available space before extraction. A password may be required.")}</p>}
             {sheet === "downloads" && <AddonInfo item={release} library={library} />}
             {sheet === "downloads" && release.notes && <p className="sheet-note">{release.notes}</p>}
             {sheet === "about" ? (

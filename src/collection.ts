@@ -15,9 +15,8 @@ export function downloadSpacePlan(
   );
   // Download again starts from zero. A cancelled record is not reusable data:
   // its file may have been deleted manually or belong to a disconnected drive.
-  // An archive and its extracted files share the drive until extraction ends.
   const after = drive.projectedFreeBytes -
-    (planned ? 0 : release.sizeBytes + (release.extractedBytes || 0));
+    (planned ? 0 : release.sizeBytes);
   return { planned, after, enough: after >= 16 * 1024 ** 2 };
 }
 

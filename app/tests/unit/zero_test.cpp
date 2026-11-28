@@ -33,10 +33,6 @@ TEST(Zero, NativeRoutesCatalogueDownloadsAndArtWithoutSendingConsoleTokenToCompu
     EXPECT_EQ(client.art("game",api::ArtKind::hero).value.bytes,"pixels");
     EXPECT_TRUE(client.job_action("zero-test","cancel",false).ok());
     auto action=pc.seen[pc.seen.size()-2];EXPECT_EQ(action.path,"/api/native/action");EXPECT_NE(action.body.find("pause"),std::string::npos);
-    EXPECT_TRUE(client.job_action("zero-test","archive-password",false,"custom password").ok());
-    action=pc.seen[pc.seen.size()-2];EXPECT_EQ(action.path,"/api/native/action");
-    EXPECT_NE(action.body.find("\"action\":\"archive-password\""),std::string::npos);
-    EXPECT_NE(action.body.find("\"password\":\"custom password\""),std::string::npos);
     EXPECT_TRUE(client.set_zero(false).ok());
     EXPECT_FALSE(client.system().value.zero_enabled);
     EXPECT_TRUE(client.catalog().ok());EXPECT_EQ(local.seen.back().path,"/api/v1/catalog");

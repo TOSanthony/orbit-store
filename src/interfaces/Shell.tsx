@@ -89,7 +89,7 @@ const sections: { tab: Tab | "Settings"; label: string; glyph: GlyphName }[] = [
 function useDownloadSummary(orbit: ShellProps["orbit"]) {
   return useMemo(() => {
     const running = orbit.jobs.filter((j) =>
-      ["queued", "downloading", "retrying", "verifying", "inspecting", "extracting"].includes(j.status),
+      ["queued", "downloading", "retrying", "verifying"].includes(j.status),
     );
     const moving = running.filter((j) => j.status === "downloading");
     const total = running.reduce((n, j) => n + (j.total || 0), 0);

@@ -15,23 +15,8 @@ static bool browser_file(const Release *r) {
         if (!isdigit((unsigned char)r->title_id[i])) return false;
     for (const unsigned char *p = (const void *)r->filename; *p; p++)
         if (*p < 32 || *p == 127) return false;
-    if (r->archive_unverified && (strcmp(r->format, "Unknown") || r->extracted_size || !r->compression[0])) return false;
-    const char *suffix = !strcmp(r->format, "exFAT") ? ".exfat" :
-                         !strcmp(r->format, "FFPFSC") ? ".ffpfsc" :
-                         (!strcmp(r->format, "FPKG") || !strcmp(r->format, "PKG")) ? ".pkg" : NULL;
-    if (!suffix && !r->archive_unverified && (strcmp(r->format, "Game folder") || !r->compression[0] || strncmp(r->title_id, "PPSA", 4))) return false;
-    if (r->compression[0]) {
-        if (r->extracted_size <= 0 && !r->archive_unverified) return false;
-        suffix = !strcmp(r->compression, "zip") ? ".zip" :
-                 !strcmp(r->compression, "7z") ? ".7z" :
-                 !strcmp(r->compression, "rar") ? ".rar" : NULL;
-    }
+    const char *suffix = (!strcmp(r->format, "FPKG") || !strcmp(r->format, "PKG")) ? ".pkg" : NULL;
     size_t n = strlen(r->filename);
-    /* The provider filename remains exact; compression selects the actual
-     * RAR decoder even when the published filename has a .7z suffix. */
-    if (suffix && !strcmp(r->compression, "rar") && n > 3 &&
-        !strcasecmp(r->filename + n - 3, ".7z"))
-        suffix = ".7z";
     if (!suffix || n <= strlen(suffix) || strcasecmp(r->filename + n - strlen(suffix), suffix))
         return false;
     /* A source may use a descriptive filename without its title ID. If an ID
@@ -172,12 +157,7 @@ bool provider_url_supported(const Release *release) {
     if (!strcmp(release->source, "archive"))
         return !strncmp(release->url, "https://archive.org/download/", 29) &&
                strlen(release->url) > 29 &&
-               (!strcmp(release->format, "FFPFSC") || !strcmp(release->format, "exFAT") ||
-                !strcmp(release->format, "FPKG") || !strcmp(release->format, "PKG") ||
-                (release->archive_unverified && release->compression[0]) ||
-                (!strcmp(release->format, "Game folder") && !strncmp(release->title_id, "PPSA", 4) &&
-                 release->extracted_size > 0 &&
-                 (!strcmp(release->compression, "zip") || !strcmp(release->compression, "7z") || !strcmp(release->compression, "rar"))));
+               (!strcmp(release->format, "FPKG") || !strcmp(release->format, "PKG"));
     /* Only exact filename-bound direct routes may enter the download queue.
      * Landing pages are a separate browser capability, never a transfer URL. */
     if (!browser_file(release)) return false;

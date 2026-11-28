@@ -136,8 +136,6 @@ int release_parse(const cJSON *x, Release *r, bool diagnostic) {
     FIELD("sourceId", source, false);
     FIELD("format", format, false);
     FIELD("browserUrl", browser_url, false);
-    FIELD("compression", compression, false);
-    FIELD("archivePassword", archive_password, false);
     FIELD("addonId", addon_id, false);
     FIELD("baseGameId", base_game_id, false);
     FIELD("baseGameTitle", base_title, false);
@@ -158,34 +156,13 @@ int release_parse(const cJSON *x, Release *r, bool diagnostic) {
             if (!isxdigit((unsigned char)*p))
                 return -1;
     }
-    /* A compressed option names its archive type and the total size of the
-     * files inside, which space checks reserve alongside the archive. */
-    const cJSON *contents = cJSON_GetObjectItemCaseSensitive(x, "archiveContents");
-    r->archive_unverified = cJSON_IsString(contents) && !strcmp(contents->valuestring, "unverified");
-    if ((contents && !r->archive_unverified) ||
-        (r->archive_unverified != !strcmp(r->format, "Unknown")) ||
-        (r->archive_unverified && !*r->compression)) return -1;
-    const cJSON *extracted = cJSON_GetObjectItemCaseSensitive(x, "extractedBytes");
-    if (*r->compression) {
-        const char *suffix = !strcmp(r->compression, "zip") ? ".zip"
-                             : !strcmp(r->compression, "7z") ? ".7z"
-                             : !strcmp(r->compression, "rar") ? ".rar" : NULL;
-        size_t length = strlen(r->filename), k = suffix ? strlen(suffix) : 0;
-        /* Preserve a provider's .7z name when the actual decoder is RAR.
-         * Extraction continues to require RAR data. */
-        if (suffix && !strcmp(r->compression, "rar") && length > 3 &&
-            !strcasecmp(r->filename + length - 3, ".7z")) {
-            suffix = ".7z";
-            k = 3;
-        }
-        if (!suffix || length <= k || strcasecmp(r->filename + length - k, suffix) ||
-            (r->archive_unverified ? extracted && !cJSON_IsNull(extracted) :
-             !cJSON_IsNumber(extracted) || !isfinite(extracted->valuedouble) ||
-             extracted->valuedouble < 1 || extracted->valuedouble > 9007199254740991.0 ||
-             floor(extracted->valuedouble) != extracted->valuedouble))
-            return -1;
-        r->extracted_size = r->archive_unverified ? 0 : (int64_t)extracted->valuedouble;
-    } else if ((extracted && !cJSON_IsNull(extracted)) || *r->archive_password)
+    /* Pkg-only: a catalogue entry for an archive or an exFAT/compressed image
+     * (any older v3-v8 entry carrying "compression" or "archiveContents") is
+     * valid catalogue data but unsupported here, so it is rejected rather
+     * than parsed, instead of being stored and filtered later. */
+    if (cJSON_GetObjectItemCaseSensitive(x, "compression") ||
+        cJSON_GetObjectItemCaseSensitive(x, "archiveContents") ||
+        cJSON_GetObjectItemCaseSensitive(x, "archivePassword"))
         return -1;
     if (!strcmp(r->id, "orbit-network-check"))
         return diagnostic && r->size == 1084 &&
@@ -193,15 +170,13 @@ int release_parse(const cJSON *x, Release *r, bool diagnostic) {
             !strcmp(r->url, "https://raw.githubusercontent.com/DaveGamble/cJSON/v1.7.19/LICENSE") &&
             !strcmp(r->sha256, "a36dda207c36db5818729c54e7ad4e8b0c6fba847491ba64f372c1a2037b6d5c") ? 0 : -1;
     if (!identifier(r->game_id) || !*r->title_id ||
-        (strcmp(r->format, "FFPFSC") && strcmp(r->format, "exFAT") && strcmp(r->format, "FPKG") && strcmp(r->format, "PKG") &&
-         ((strcmp(r->format, "Game folder") || !r->compression[0]) && !r->archive_unverified)))
+        (strcmp(r->format, "FPKG") && strcmp(r->format, "PKG")))
         return -1;
     if (strlen(r->title_id) != 9 ||
         (strncmp(r->title_id, "PPSA", 4) && strncmp(r->title_id, "CUSA", 4))) return -1;
     for (int k = 4; k < 9; k++) if (!isdigit((unsigned char)r->title_id[k])) return -1;
     const char *platform = !strncmp(r->title_id, "CUSA", 4) ? "ps4" : "ps5";
     if ((*r->platform && strcmp(r->platform, platform)) ||
-        (!strcmp(platform, "ps4") && strcmp(r->format, "FPKG") && strcmp(r->format, "PKG") && !r->archive_unverified) ||
         (!strcmp(platform, "ps5") && !strcmp(r->format, "PKG") && !r->addon_id[0])) return -1;
     copy_text(r->platform, sizeof r->platform, platform);
     if (release_context_parse(x, r)) return -1;
@@ -229,12 +204,6 @@ cJSON *release_json(const Release *r) {
         cJSON_AddItemToObject(o, "requirements", cJSON_Parse(r->requirements));
     }
     if (r->browser_url[0]) { FIELD("browserUrl", browser_url); }
-    if (r->compression[0]) {
-        FIELD("compression", compression);
-        if (r->archive_password[0]) { FIELD("archivePassword", archive_password); }
-        if (r->archive_unverified) cJSON_AddStringToObject(o, "archiveContents", "unverified");
-        else cJSON_AddNumberToObject(o, "extractedBytes", (double)r->extracted_size);
-    }
 #undef FIELD
     cJSON_AddNumberToObject(o, "sizeBytes", (double)r->size);
     return o;

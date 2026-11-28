@@ -792,19 +792,6 @@ void SettingsScreen::build_storage(Pane &pane) const
                        !result.busy && value < setting.max, i}});
     }
     if (result.setting == Setting::download_recovery) pane.error(result.error);
-    pane.gap(12.0f);
-    pane.rule();
-    pane.heading(tr("Compressed downloads"));
-    pane.body(state.system.delete_archives
-                  ? tr("ZIP, 7z and RAR downloads are extracted on the drive. The archive is deleted once its files are in place.")
-                  : tr("ZIP, 7z and RAR downloads are extracted on the drive. The archive is kept next to its files."));
-    const bool archives_saving = result.busy && result.setting == Setting::archives;
-    pane.buttons({{Kind::archives_toggle,
-                   state.system.delete_archives ? tr("Keep archives after extracting")
-                                                : tr("Delete archives after extracting"),
-                   ui::ButtonKind::secondary, !archives_saving}});
-    if (result.setting == Setting::archives && !result.error.empty())
-        pane.error(result.error);
     if (state.system.has_auto_install_packages)
     {
         pane.gap(12.0f);
@@ -1746,10 +1733,6 @@ void SettingsScreen::activate(const Control &control, Intent &intent, Feedback &
     case Kind::ps4_toggle:
         error_.clear();
         ctx_.store.set_ps4_hidden(!state.system.ps4_hidden);
-        break;
-    case Kind::archives_toggle:
-        error_.clear();
-        ctx_.store.set_delete_archives(!state.system.delete_archives);
         break;
     case Kind::notifications_toggle:
         error_.clear();

@@ -10,12 +10,11 @@ export interface FileClip {
   path: string;
   name: string;
 }
-// The dialogs every look shares: they ask for a name, a password or a yes.
+// The dialogs every look shares: they ask for a name or a yes.
 export type FileDialog =
   | { kind: "rename"; entry: FileEntry }
   | { kind: "folder" }
   | { kind: "delete"; entry: FileEntry }
-  | { kind: "password" }
   | null;
 const join = (path: string, name: string) => (path ? `${path}/${name}` : name);
 const ended = (o: FileOperation | null) =>
@@ -122,7 +121,7 @@ export function useFiles(paired: boolean, active: boolean) {
         });
         operationRef.current = next.operation;
         setOperation(next.operation);
-        if (next.operation && next.operation.action !== "measure" && ["copy", "move", "delete", "unpack", "install"].includes(action))
+        if (next.operation && next.operation.action !== "measure" && ["copy", "move", "delete", "install"].includes(action))
           setShownId(next.operation.id);
         if (["rename", "folder"].includes(action)) refresh();
       } finally {

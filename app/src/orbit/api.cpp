@@ -416,7 +416,6 @@ Result<FileOperation> Client::files_action(const FileRequest &request)
     if (!request.to_storage_id.empty())
         body += ",\"toPath\":" + json::quote(request.to_path);
     field("id", request.id);
-    field("password", request.password);
     body += "}";
     const http::Response response = send("POST", "/api/v1/files/action", body);
     if (!fail(response, &result))
@@ -510,7 +509,7 @@ Result<std::string> Client::create_download(std::string_view release_id,
 }
 
 Result<std::vector<Job>> Client::job_action(std::string_view job_id, std::string_view action,
-                                            bool delete_partial, std::string_view password)
+                                            bool delete_partial)
 {
     Result<std::vector<Job>> result;
     if (!safe_path_segment(job_id) || !safe_path_segment(action))
@@ -520,9 +519,7 @@ Result<std::vector<Job>> Client::job_action(std::string_view job_id, std::string
     }
     if(job_id.substr(0,5)=="zero-") {
         const std::string mapped=action=="cancel" && !delete_partial ? "pause" : std::string(action);
-        std::string body = "{\"id\":"+json::quote(job_id)+",\"action\":"+json::quote(mapped);
-        if (action == "archive-password") body += ",\"password\":" + json::quote(password);
-        body += "}";
+        const std::string body = "{\"id\":"+json::quote(job_id)+",\"action\":"+json::quote(mapped)+"}";
         const auto response=zero_send("/api/native/action","POST",std::move(body));
         if(fail(response,&result))return result;
         return downloads();
@@ -532,9 +529,7 @@ Result<std::vector<Job>> Client::job_action(std::string_view job_id, std::string
     path += '/';
     path += action;
     const http::Response response =
-        send("POST", std::move(path), action == "archive-password"
-             ? "{\"password\":" + json::quote(password) + "}"
-             : delete_partial ? "{\"deletePartial\":true}" : "{}");
+        send("POST", std::move(path), delete_partial ? "{\"deletePartial\":true}" : "{}");
     if (fail(response, &result))
         return result;
     json::Value value;
@@ -863,19 +858,6 @@ Result<bool> Client::test_ntfy()
     const http::Response response = send("POST", "/api/v1/settings/ntfy/test", "{}");
     if (!fail(response, &result))
         result.value = true;
-    return result;
-}
-
-Result<bool> Client::set_delete_archives(bool enabled)
-{
-    Result<bool> result;
-    const http::Response response = send("POST", "/api/v1/settings/extraction",
-                                         enabled ? "{\"deleteArchives\":true}" : "{\"deleteArchives\":false}");
-    if (fail(response, &result))
-        return result;
-    json::Value value;
-    if (json::parse(response.body, &value))
-        result.value = value.flag("deleteArchives", enabled);
     return result;
 }
 

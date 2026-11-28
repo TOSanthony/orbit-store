@@ -18,7 +18,6 @@ const commandGlyph: Record<JobCommand, GlyphName> = {
   resume: "play",
   retry: "refresh",
   "cancel-dialog": "close",
-  password: "key",
   "refresh-link": "link",
   "move-up": "up",
   "move-down": "arrowDown",
@@ -42,7 +41,6 @@ export function PanoramaDownloads({
   message,
   run,
   cancel,
-  password,
   clear,
   browse,
   openLibrary,
@@ -59,7 +57,6 @@ export function PanoramaDownloads({
   message: string;
   run: (job: Job, name: string, remove?: boolean) => Promise<void>;
   cancel: (job: Job) => void;
-  password: (job: Job) => void;
   clear: (view: "Finished" | "Cancelled") => void;
   browse: () => void;
   openLibrary?: (job: Job) => void;
@@ -88,7 +85,6 @@ export function PanoramaDownloads({
   const doCommand = (job: Job, command: JobCommand) => {
     setMenu(null);
     if (command === "cancel-dialog") cancel(job);
-    else if (command === "password") password(job);
     else void run(job, command);
   };
   const facts = (job: Job) => {
@@ -150,7 +146,7 @@ export function PanoramaDownloads({
   // One download as a tile: its state, title and progress; large for the first active one.
   const jobTile = (job: Job, size: "large" | "wide") => {
     const { game, release, drive, title, actions } = facts(job);
-    const { extracting, done, total, percent } = progressOf(job);
+    const { done, total, percent } = progressOf(job);
     const status = t(statusLabels[job.status] || job.status);
     const lost = !drive && job.status !== "complete";
     const timing =
@@ -189,7 +185,7 @@ export function PanoramaDownloads({
         glyph={job.status === "error" ? "warn" : undefined}
         kicker={
           focused && size === "large"
-            ? [extracting ? t("Extracting") : status, release?.provider, release && formatLabel(release)].filter(Boolean).join(" · ")
+            ? [status, release?.provider, release && formatLabel(release)].filter(Boolean).join(" · ")
             : undefined
         }
         title={title}

@@ -2153,8 +2153,7 @@ html:not(.pointer) .cn-shell .settings-section:focus {
   text-align: center;
 }
 .iface-cinema .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h2:first-of-type,
-.iface-cinema .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h1:first-of-type,
-.iface-cinema .modal .archive-password-form h2 {
+.iface-cinema .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h1:first-of-type {
   font-family: "Inter Tight", system-ui, sans-serif;
   font-style: normal;
   font-weight: 600;
@@ -3762,8 +3761,7 @@ html:not(.pointer) .pn-shell .settings-section:focus {
   display: none;
 }
 .iface-crossbar .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h2:first-of-type,
-.iface-crossbar .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h1:first-of-type,
-.iface-crossbar .modal .archive-password-form h2 {
+.iface-crossbar .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h1:first-of-type {
   padding-right: 0;
   font-size: 2rem;
   font-weight: 600;
@@ -4590,8 +4588,7 @@ html.pointer .pn-back:hover {
   display: none;
 }
 .iface-panorama .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h2:first-of-type,
-.iface-panorama .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h1:first-of-type,
-.iface-panorama .modal .archive-password-form h2 {
+.iface-panorama .modal:not(.storage-modal):not(.library-details):not(.sources-modal) > h1:first-of-type {
   padding-right: 0;
   font-family: "Inter Tight", system-ui, sans-serif;
   font-size: 2.1rem;

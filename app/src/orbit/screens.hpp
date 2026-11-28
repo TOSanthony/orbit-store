@@ -716,7 +716,7 @@ class LibraryScreen final : public Screen
     // useFiles and FileActions are.
     struct FileAct
     {
-        char key; // o open, u unpack, i install, z measure, c copy, m move, r rename, d delete
+        char key; // o open, i install, z measure, c copy, m move, r rename, d delete
         std::string label;
         icons::Icon icon = icons::Icon::next;
         bool primary = false;
@@ -848,7 +848,7 @@ class DownloadsScreen final : public Screen
     std::vector<hui::ui::Hint> hints() const override;
     bool modal() const override
     {
-        return install_open_ || dialog_open_ || password_open_ || xb_menu_.open || pn_bar_open_ || clear_open_;
+        return install_open_ || dialog_open_ || xb_menu_.open || pn_bar_open_ || clear_open_;
     }
     // Shows one job: switches to its view and moves the focus to it.
     void show_job(const std::string &job_id);
@@ -886,9 +886,6 @@ class DownloadsScreen final : public Screen
     std::string dialog_error_;
     int dialog_button_ = 0;
     std::string dialog_job_;
-    bool password_open_ = false;
-    std::string password_, password_job_;
-    hui::ui::Keyboard password_keyboard_;
     ui::Ease scroll_;
     ui::Ease dialog_in_;
 
@@ -952,7 +949,7 @@ class DownloadsScreen final : public Screen
     bool page(int step) override;
     bool hints_high() const override
     {
-        return password_open_;
+        return false;
     }
 };
 
@@ -1367,7 +1364,6 @@ class SettingsScreen final : public Screen
         restart_retry,
         open_browser,
         zero_toggle,
-        archives_toggle,
         notifications_toggle,
         notification_event, // index: one of kNotificationEvents
         packages_toggle,

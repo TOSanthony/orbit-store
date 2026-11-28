@@ -299,12 +299,12 @@ const FixtureFile kFiles[] = {
     {"usb0:", "Backups", "folder", -1, 12, ""},
     {"usb0:", "orbit-diagnostics", "folder", -1, 3, ""},
     {"usb0:", "Copper Circuit (PS4).pkg", "package", 10.8 * kGB, 5, ""},
-    {"usb0:", "Glass Orchard.7z", "archive", 3.4 * kGB, 2, ""},
+    {"usb0:", "Glass Orchard.7z", "file", 3.4 * kGB, 2, ""},
     {"usb0:homebrew", "Lantern Keep", "folder", -1, 15, ""},
     {"usb0:homebrew", "Quiet Harbour", "game", -1, 9, "game"},
     {"usb0:homebrew", "Tidewater.ffpfsc", "image", 48.2 * kGB, 20, "game"},
     {"usb0:homebrew", "Starfall Rally.exfat", "image", 38.9 * kGB, 4, ""},
-    {"usb0:homebrew", "Frostline.rar", "archive", 31.0 * kGB, 1, ""},
+    {"usb0:homebrew", "Frostline.rar", "file", 31.0 * kGB, 1, ""},
     {"usb0:homebrew", "Copper Circuit.pkg", "package", 10.8 * kGB, 6, ""},
     {"usb0:homebrew", "notes.txt", "file", 2048, 30, ""},
     {"usb0:homebrew/Lantern Keep", "sce_sys", "folder", -1, 15, ""},
@@ -742,10 +742,6 @@ http::Response Fixture::send(const http::Request &request)
                            ",\"releaseDate\":" + (game.date[0] ? json::quote(game.date) : "null") +
                            // One tagged game, so Browse offers its Tags filter.
                            (std::strcmp(game.id, "tidewater") == 0 ? ",\"tags\":[\"exclusive\"]" : "") +
-                           // One archive, so About shows both sizes and the lists the unpacked one.
-                           (std::strcmp(game.id, "ember-hollow") == 0
-                                ? ",\"compression\":\"zip\",\"extractedBytes\":" + std::to_string(static_cast<long long>(option.gigabytes * 1.9e9))
-                                : std::string()) +
                            ",\"consoleVerified\":false}";
                 }
             }
@@ -1230,9 +1226,9 @@ http::Response Fixture::send(const http::Request &request)
                 file_operation_.replace(at + 9, end - at - 9, state);
             }
         }
-        else if (action != "rename" && action != "folder" && action != "password")
+        else if (action != "rename" && action != "folder")
         {
-            // Copy, move, delete, unpack, install and measure: running, two fifths done.
+            // Copy, move, delete, install and measure: running, two fifths done.
             file_operation_ = "{\"id\":\"op-" + action + "\",\"action\":" + json::quote(action) +
                               ",\"state\":\"running\",\"name\":" + json::quote(name) + ",\"storageId\":" +
                               json::quote(body.text("storageId")) + ",\"path\":" + json::quote(from) +

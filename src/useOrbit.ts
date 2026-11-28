@@ -278,12 +278,8 @@ export function useOrbit() {
     id: string,
     name: string,
     deletePartial = false,
-    password?: string,
   ) => {
-    await api(`/downloads/${id}/${name}`, {
-      deletePartial,
-      ...(password === undefined ? {} : { password }),
-    });
+    await api(`/downloads/${id}/${name}`, { deletePartial });
     await polling.current;
     await refresh();
   };
@@ -335,10 +331,9 @@ export function useOrbit() {
     id: string,
     name: string,
     deletePartial = false,
-    password?: string,
   ) => {
     if (!id.startsWith("gu:"))
-      return action(id, name, deletePartial, password);
+      return action(id, name, deletePartial);
     // An update or DLC: the game update downloader handles it.
     const key = id.slice(3);
     const act =

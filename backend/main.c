@@ -156,31 +156,6 @@ int main(int argc, char **argv) {
             if (!strcmp(json_text(fixture, "id"), addon_fixture)) break;
         if (!fixture) return 1;
     }
-    const char *compression = getenv("ORBIT_TEST_COMPRESSION"), *extracted = getenv("ORBIT_TEST_EXTRACTED_SIZE");
-    if (compression) {
-        /* The fixture file becomes a compressed option with the same stem. */
-        Release *r = &orbit.releases[0];
-        char *dot = strrchr(r->filename, '.');
-        if (!dot || !extracted || strlen(compression) >= sizeof r->compression) return 1;
-        snprintf(dot, sizeof r->filename - (size_t)(dot - r->filename), ".%s", compression);
-        copy_text(r->compression, sizeof r->compression, compression);
-        r->extracted_size = strtoll(extracted, NULL, 10);
-        if (getenv("ORBIT_TEST_UNVERIFIED")) {
-            r->archive_unverified = true;
-            r->extracted_size = 0;
-            copy_text(r->format, sizeof r->format, "Unknown");
-            cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(fixture, "format"), "Unknown");
-            cJSON_AddStringToObject(fixture, "archiveContents", "unverified");
-        }
-        cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(fixture, "filename"), r->filename);
-        cJSON_AddStringToObject(fixture, "compression", compression);
-        if (!r->archive_unverified) cJSON_AddNumberToObject(fixture, "extractedBytes", (double)r->extracted_size);
-        const char *password = getenv("ORBIT_TEST_ARCHIVE_PASSWORD");
-        if (password) {
-            copy_text(r->archive_password, sizeof r->archive_password, password);
-            cJSON_AddStringToObject(fixture, "archivePassword", password);
-        }
-    }
     if (test_source)
         cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(fixture, "sourceId"), test_source);
     copy_text(orbit.releases[0].title, sizeof orbit.releases[0].title, "Orbit local test file");

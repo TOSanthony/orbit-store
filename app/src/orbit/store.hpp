@@ -149,7 +149,6 @@ enum class Setting : std::uint8_t
     tv_check,
     tv_install,
     update_all,
-    archives,
     notifications,
     notification_event,
     packages,
@@ -234,7 +233,7 @@ class Store
 
     void download(const std::string &release_id, const std::string &storage_id,
                   bool torbox = false);
-    void job_action(const std::string &job_id, const std::string &action, bool delete_partial, const std::string &password = {});
+    void job_action(const std::string &job_id, const std::string &action, bool delete_partial);
     // Removes every finished ("complete") or cancelled entry from history, as the browser can.
     void clear_history(const std::string &status);
     const ActionState &browser_action() const { return browser_action_; }
@@ -308,7 +307,6 @@ class Store
     void set_keyboard(const std::string &layout) { send_setting(Setting::keyboard, layout); }
     void set_own_dns(bool enabled) { send_setting(Setting::own_dns, {}, {}, enabled); }
     void set_download_connections(int connections) { send_setting(Setting::download_connections, std::to_string(connections)); }
-    void set_delete_archives(bool enabled) { send_setting(Setting::archives, {}, {}, enabled); }
     void set_download_notifications(bool enabled) { send_setting(Setting::notifications, {}, {}, enabled); }
     void set_notification_event(int index, bool on) { send_setting(Setting::notification_event, std::to_string(index), {}, on); }
     void load_diagnostics() { send_setting(Setting::diagnostics_report); }
@@ -378,7 +376,6 @@ class Store
         std::string browser_client;
         std::string browser_failure;
         int browser_error_code = 0;
-        std::string password; // transient archive-password command; never logged
         bool flag = false;
         bool browser_check_account = false;
         api::Client::LibraryRequest library;

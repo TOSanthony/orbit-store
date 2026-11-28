@@ -70,26 +70,6 @@
   "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
  },
  {
-  "name": "bzip2-1.0.8.tar.gz",
-  "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
-  "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
- },
- {
-  "name": "xz-5.8.1.tar.gz",
-  "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.gz",
-  "sha256": "507825b599356c10dca1cd720c9d0d0c9d5400b9de300af00e4d1ea150795543"
- },
- {
-  "name": "libarchive-3.8.1.tar.xz",
-  "url": "https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.xz",
-  "sha256": "19f917d42d530f98815ac824d90c7eaf648e9d9a50e4f309c812457ffa5496b5"
- },
- {
-  "name": "7z2603-src.7z",
-  "url": "https://github.com/ip7z/7zip/releases/download/26.03/7z2603-src.7z",
-  "sha256": "41e2a7c0e9f838351c625e01f0f581a2188bb3dda10c8e0b4a852da26546ffe2"
- },
- {
   "name": "sqlite-amalgamation-3540100.zip",
   "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip",
   "sha256": "0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9"

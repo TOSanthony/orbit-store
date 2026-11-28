@@ -21,11 +21,11 @@ PAYLOAD_CC = $(PS5_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_INSTALL_LAUNCHER -Wno-unrea
 # The SDK opens DT_NEEDED libraries in order. AppInst uses Ipmi internally;
 # retain and load Ipmi first even though Orbit does not call its API directly.
 PS5_LAUNCHER_LIBS := -Wl,--push-state,--no-as-needed -lSceIpmi -Wl,--pop-state -lSceAppInstUtil
-PS5_ARCHIVE_DEPS := build/sqlite-ps5.o build/sevenzip-ps5.o .deps/7zip-ps5/liborbit7zip.a
-HOST_ARCHIVE_DEPS := build/sqlite-host.o build/sevenzip-host.o .deps/7zip-host/liborbit7zip.a
-ARCHIVE_LIBS := build/sqlite-ps5.o -larchive -llzma -lbz2 -lz build/sevenzip-ps5.o -Wl,--whole-archive .deps/7zip-ps5/liborbit7zip.a -Wl,--no-whole-archive -lc++ -lc++abi -lunwind
-HOST_ARCHIVE_LIBS := build/sqlite-host.o -L/usr/local/lib -l:libarchive.a -llzma -lbz2 -lz build/sevenzip-host.o -Wl,--whole-archive .deps/7zip-host/liborbit7zip.a -Wl,--no-whole-archive -lstdc++
-PAYLOAD_LIBS := -L$(PS5_LIB)/lib -lcurl -lmicrohttpd -lssl -lcrypto $(ARCHIVE_LIBS) $(PS5_LAUNCHER_LIBS)
+SQLITE_DEPS := build/sqlite-ps5.o
+HOST_SQLITE_DEPS := build/sqlite-host.o
+SQLITE_LIBS := build/sqlite-ps5.o
+HOST_SQLITE_LIBS := build/sqlite-host.o
+PAYLOAD_LIBS := -L$(PS5_LIB)/lib -lcurl -lmicrohttpd -lssl -lcrypto $(SQLITE_LIBS) $(PS5_LAUNCHER_LIBS)
 PS5_FS_WRAPS := -Wl,--wrap=openat -Wl,--wrap=mkdirat -Wl,--wrap=fstatat -Wl,--wrap=linkat -Wl,--wrap=renameat -Wl,--wrap=unlinkat -Wl,--wrap=futimens
 .PHONY: host payload payload-core test-backend test-launcher test-payload-imports test-updates
 SQLITE_FLAGS := -O2 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_THREADSAFE=1 -DSQLITE_TEMP_STORE=3 -DSQLITE_DEFAULT_MEMSTATUS=0
@@ -37,25 +37,17 @@ build/sqlite-host.o: .deps/sqlite/sqlite3.c .deps/sqlite/sqlite3.h Makefile
 build/sqlite-ps5.o: .deps/sqlite/sqlite3.c .deps/sqlite/sqlite3.h Makefile
 	@mkdir -p build
 	$(PS5_CC) $(SQLITE_FLAGS) -c $< -o $@
-.deps/7zip-host/liborbit7zip.a: tools/build-7zip.sh tools/7zip-orbit.mak tools/patch-7zip.py
-	bash tools/build-7zip.sh host
-.deps/7zip-ps5/liborbit7zip.a: tools/build-7zip.sh tools/7zip-orbit.mak tools/patch-7zip.py
-	bash tools/build-7zip.sh ps5
-build/sevenzip-host.o: backend/sevenzip.cpp backend/sevenzip.h .deps/7zip-host/liborbit7zip.a
-	clang++-19 -std=c++17 -O2 -Wall -Wextra -Werror -I.deps/7zip/CPP -c $< -o $@
-build/sevenzip-ps5.o: backend/sevenzip.cpp backend/sevenzip.h .deps/7zip-ps5/liborbit7zip.a
-	$(PS5_PAYLOAD_SDK)/bin/prospero-clang++ -std=c++17 -O2 -Wall -Wextra -Werror -I.deps/7zip/CPP -c $< -o $@
-build/orbit-host build/orbit-test build/orbit-api-recovery-test build/orbit-transfer-benchmark-test: $(HOST_ARCHIVE_DEPS)
-build/orbit_runtime.elf build/orbit_store.elf build/orbit_core.elf build/orbit_transfer_benchmark.elf: $(PS5_ARCHIVE_DEPS)
+build/orbit-host build/orbit-test build/orbit-api-recovery-test build/orbit-transfer-benchmark-test: $(HOST_SQLITE_DEPS)
+build/orbit_runtime.elf build/orbit_store.elf build/orbit_core.elf build/orbit_transfer_benchmark.elf: $(SQLITE_DEPS)
 build/generated/messages.h: tools/embed-messages.py backend/notify.c $(wildcard i18n/*.json)
 	python3 tools/embed-messages.py
 build/generated/network.h build/generated/launcher.h &: tools/embed-launcher.py config/network.json launcher/sce_sys/param.json launcher/sce_sys/icon0.png
 	python3 tools/embed-launcher.py
 host: build/orbit-host
 build/orbit-host: $(SOURCES) $(HEADERS) $(GENERATED)
-	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_DESKTOP $(SOURCES) -o $@ -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_ARCHIVE_LIBS) -lpthread -lm
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_DESKTOP $(SOURCES) -o $@ -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_SQLITE_LIBS) -lpthread -lm
 build/orbit-test: $(SOURCES) $(HEADERS) $(GENERATED)
-	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_DESKTOP -DORBIT_TEST $(SOURCES) -o $@ -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_ARCHIVE_LIBS) -lpthread -lm
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_DESKTOP -DORBIT_TEST $(SOURCES) -o $@ -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_SQLITE_LIBS) -lpthread -lm
 payload: build/orbit_store.elf
 # The runtime is the copy saved on the console for payload managers to start.
 build/orbit_runtime.elf: $(PAYLOAD_SOURCES) $(HEADERS) launcher/install.h $(GENERATED) Makefile
@@ -66,7 +58,7 @@ build/orbit_store.elf: $(PAYLOAD_SOURCES) $(HEADERS) launcher/install.h launcher
 	$(PAYLOAD_CC) -DORBIT_EMBED_RUNTIME $(PAYLOAD_SOURCES) launcher/runtime_image.c -o $@ $(PAYLOAD_LIBS) $(PS5_FS_WRAPS)
 payload-core: build/orbit_core.elf
 build/orbit_core.elf: $(SOURCES) $(HEADERS) $(GENERATED) Makefile
-	$(PS5_CC) $(CPPFLAGS) $(CFLAGS) -Wno-unreachable-code-generic-assoc -I$(PS5_LIB)/include $(SOURCES) -o $@ -L$(PS5_LIB)/lib -lcurl -lmicrohttpd -lssl -lcrypto $(ARCHIVE_LIBS) $(PS5_FS_WRAPS)
+	$(PS5_CC) $(CPPFLAGS) $(CFLAGS) -Wno-unreachable-code-generic-assoc -I$(PS5_LIB)/include $(SOURCES) -o $@ -L$(PS5_LIB)/lib -lcurl -lmicrohttpd -lssl -lcrypto $(SQLITE_LIBS) $(PS5_FS_WRAPS)
 test-updates: build/orbit-host build/orbit-test
 	python3 tests/update_integration.py
 
@@ -116,7 +108,7 @@ test-diagnostics: build/orbit-test
 
 .PHONY: test-api-recovery
 build/orbit-api-recovery-test: $(SOURCES) $(HEADERS) $(GENERATED) tests/api_recovery_faults.c
-	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_DESKTOP -DORBIT_TEST $(SOURCES) tests/api_recovery_faults.c -o $@ -Wl,--wrap=MHD_run_wait -Wl,--wrap=MHD_start_daemon -Wl,--wrap=connect -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_ARCHIVE_LIBS) -lpthread -lm
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_DESKTOP -DORBIT_TEST $(SOURCES) tests/api_recovery_faults.c -o $@ -Wl,--wrap=MHD_run_wait -Wl,--wrap=MHD_start_daemon -Wl,--wrap=connect -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_SQLITE_LIBS) -lpthread -lm
 test-api-recovery: build/orbit-api-recovery-test
 	python3 tests/api_recovery_integration.py
 
@@ -168,9 +160,9 @@ BENCH_SOURCES := $(filter-out backend/main.c backend/api.c,$(SOURCES)) experimen
 .PHONY: transfer-benchmark-ps5 test-transfer-benchmark
 transfer-benchmark-ps5: build/orbit_transfer_benchmark.elf
 build/orbit_transfer_benchmark.elf: $(BENCH_SOURCES) $(HEADERS) $(GENERATED) build/generated/benchmark-secret.h Makefile
-	$(PS5_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_BENCHMARK -Wno-unreachable-code-generic-assoc -I$(PS5_LIB)/include $(BENCH_SOURCES) -o $@ -L$(PS5_LIB)/lib -lcurl -lmicrohttpd -lssl -lcrypto $(ARCHIVE_LIBS) $(PS5_FS_WRAPS)
+	$(PS5_CC) $(CPPFLAGS) $(CFLAGS) -DORBIT_BENCHMARK -Wno-unreachable-code-generic-assoc -I$(PS5_LIB)/include $(BENCH_SOURCES) -o $@ -L$(PS5_LIB)/lib -lcurl -lmicrohttpd -lssl -lcrypto $(SQLITE_LIBS) $(PS5_FS_WRAPS)
 build/orbit-transfer-benchmark-test: $(BENCH_SOURCES) $(HEADERS) $(GENERATED) build/generated/benchmark-secret.h Makefile
-	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -D_DEFAULT_SOURCE -DORBIT_DESKTOP -DORBIT_TEST -DORBIT_BENCHMARK $(BENCH_SOURCES) -o $@ -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_ARCHIVE_LIBS) -lpthread -lm
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -D_DEFAULT_SOURCE -DORBIT_DESKTOP -DORBIT_TEST -DORBIT_BENCHMARK $(BENCH_SOURCES) -o $@ -lcurl -lmicrohttpd -lssl -lcrypto $(HOST_SQLITE_LIBS) -lpthread -lm
 test-transfer-benchmark: build/orbit-transfer-benchmark-test
 	python3 tests/console_benchmark_integration.py
 
