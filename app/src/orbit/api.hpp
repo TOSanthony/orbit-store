@@ -105,16 +105,13 @@ class Client
     Result<std::vector<SavedFilter>> change_saved_filters(std::string body);
     // Library: refresh asks for a read sooner (POST {}), subject to the shared cooldown.
     Result<LibrarySnapshot> library(bool refresh);
-    Result<LibraryStorage> library_storage(bool refresh);
     // One explicit Library action (docs/library.md). request_id makes it
     // idempotent: the same request is never carried out twice.
     struct LibraryRequest
     {
-        std::string action; // scan, mount, unmount, measure, copy, move, cancel
+        std::string action; // delete
         std::string title_id;
         std::string source_key;
-        std::string destination_id;
-        int job_id = 0;
         bool confirmed = false;
         std::string request_id;
     };

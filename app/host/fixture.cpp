@@ -453,7 +453,7 @@ std::string Fixture::favourites_json() const
 
 std::string Fixture::library_json() const
 {
-    // ShadowMount's inventory: catalogue games in each state, and one
+    // Orbit's own inventory of installed PKGs: catalogue games, and one
     // homebrew title without catalogue art.
     struct Entry
     {
@@ -461,23 +461,20 @@ std::string Fixture::library_json() const
         const char *title_id;
         const char *title;
         const char *location;
-        bool installed;
-        bool mounted;
-        bool on_drive;
     };
     static const Entry kEntries[] = {
-        {"quiet-harbour", nullptr, nullptr, "USB Extended Storage", true, true, true},
-        {"tidewater", nullptr, nullptr, "USB Extended Storage", true, false, false},
-        {"glass-orchard", nullptr, nullptr, "Internal storage", false, false, true},
-        {nullptr, "PPSA99050", "Homebrew UI Lab", "Internal storage", true, false, true},
+        {"quiet-harbour", nullptr, nullptr, "USB Extended Storage"},
+        {"tidewater", nullptr, nullptr, "USB Extended Storage"},
+        {"glass-orchard", nullptr, nullptr, "Internal storage"},
+        {nullptr, "PPSA99050", "Homebrew UI Lab", "Internal storage"},
     };
     std::string entries;
     for (const Entry &entry : kEntries)
     {
         std::string title_id = entry.title_id != nullptr ? entry.title_id : "";
         std::string title = entry.title != nullptr ? entry.title : "";
-        std::string file = "PPSA99050.ffpkg";
-        std::string format = "FFPKG";
+        std::string file = "PPSA99050.pkg";
+        std::string format = "PKG";
         for (const FixtureGame &game : games())
         {
             if (entry.game != nullptr && std::strcmp(game.id, entry.game) == 0)
@@ -495,36 +492,18 @@ std::string Fixture::library_json() const
             entries += ",";
         entries += "{\"titleId\":" + json::quote(title_id) + ",\"title\":" + json::quote(title) +
                    ",\"platform\":\"ps5\",\"format\":" + json::quote(format) +
-                   ",\"path\":" + json::quote(root + "/" + file) + ",\"runtimePath\":\"\"" +
+                   ",\"path\":" + json::quote(root + "/" + file) +
                    ",\"sourceKey\":" +
                    json::quote(std::string(64, title_id.empty() ? 'a' : title_id.back())) +
                    ",\"location\":" + json::quote(entry.location) +
-                   ",\"installed\":" + (entry.installed ? "true" : "false") +
-                   ",\"mounted\":" + (entry.mounted ? "true" : "false") +
-                   ",\"onDrive\":" + (entry.on_drive ? "true" : "false") +
-                   ",\"managed\":true,\"canManageSource\":true,\"installedSizeBytes\":null," +
-                   "\"sizeBytes\":null,\"sizeStatus\":\"unknown\"}";
+                   ",\"sizeBytes\":null}";
     }
-    // ORBIT_FOUND_PKG adds a game installed from a PKG that an older ShadowMount doesn't
-    // list, as Orbit reports it after finding it itself.
-    if (std::getenv("ORBIT_FOUND_PKG") != nullptr)
-        entries += ",{\"titleId\":\"CUSA90012\",\"title\":\"Copper Circuit\",\"platform\":\"ps4\","
-                   "\"format\":\"PKG\",\"path\":\"/user/app/CUSA90012/app.pkg\",\"runtimePath\":\"\","
-                   "\"sourceKey\":\"" + std::string(64, 'c') + "\",\"location\":\"Console storage\","
-                   "\"installed\":true,\"mounted\":false,\"onDrive\":true,\"managed\":false,"
-                   "\"canManageSource\":false,\"installedSizeBytes\":null,\"sizeBytes\":10845000000,"
-                   "\"sizeStatus\":\"ready\",\"foundByOrbit\":true}";
-    return "{\"status\":\"ready\",\"message\":\"\",\"provider\":\"ShadowMount\","
-           "\"providerVersion\":\"1.7\",\"busy\":false,\"stale\":false,\"checkedAt\":1791100000,"
+    return "{\"status\":\"ready\",\"message\":\"\",\"busy\":false,\"stale\":false,\"checkedAt\":1791100000,"
            "\"updatedAt\":1791100000,\"refreshAfter\":30,\"games\":[" +
            entries +
-           "],\"capabilities\":[\"list_games\",\"rescan\",\"mount_game\",\"unmount_game\","
-           "\"copy_game_source\",\"move_game_source\",\"storage_job_status\","
-           "\"storage_job_cancel\"],\"action\":" +
+           "],\"action\":" +
            (library_action_.empty() ? std::string("null") : library_action_) +
-           ",\"storageJob\":null,\"storageError\":\"\",\"storageBusy\":false" +
-           // ORBIT_LIBRARY_AUTO shows a scan and a measure Orbit started on its own.
-           (std::getenv("ORBIT_LIBRARY_AUTO") != nullptr ? ",\"scanning\":true,\"measuring\":true}" : "}");
+           "}";
 }
 
 std::string Fixture::files_json(const std::string &storage, const std::string &path) const
@@ -1168,28 +1147,6 @@ http::Response Fixture::send(const http::Request &request)
     if (path == "/api/v1/library")
     {
         response.body = library_json();
-        return response;
-    }
-    if (path == "/api/v1/library/storage")
-    {
-        const std::string usb(64, 'u');
-        const std::string internal(64, 'i');
-        response.body =
-            "{\"drives\":[{\"id\":\"" + usb +
-            "\",\"path\":\"/mnt/usb0/homebrew\",\"label\":\"USB Extended Storage\","
-            "\"filesystem\":\"exfat\",\"readOnly\":false,\"totalBytes\":2000000000000,"
-            "\"freeBytes\":1420000000000,\"usedBytes\":580000000000},{\"id\":\"" +
-            internal +
-            "\",\"path\":\"/data/homebrew\",\"label\":\"Internal storage\",\"filesystem\":"
-            "\"ufs\",\"readOnly\":false,\"totalBytes\":825000000000,\"freeBytes\":41200000000,"
-            "\"usedBytes\":783800000000}],\"destinations\":[{\"id\":\"" +
-            usb +
-            "\",\"path\":\"/mnt/usb0/homebrew\",\"label\":\"USB Extended Storage\","
-            "\"readOnly\":false,\"freeBytes\":1420000000000},{\"id\":\"" +
-            internal +
-            "\",\"path\":\"/data/homebrew\",\"label\":\"Internal storage\",\"readOnly\":false,"
-            "\"freeBytes\":41200000000}],\"busy\":false,\"stale\":false,\"updatedAt\":1791100000,"
-            "\"error\":\"\"}";
         return response;
     }
     if (!get && path == "/api/v1/files/list")

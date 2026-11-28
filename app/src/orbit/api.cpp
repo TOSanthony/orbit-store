@@ -345,21 +345,6 @@ Result<LibrarySnapshot> Client::library(bool refresh)
     return result;
 }
 
-Result<LibraryStorage> Client::library_storage(bool refresh)
-{
-    Result<LibraryStorage> result;
-    const http::Response response = refresh ? send("POST", "/api/v1/library/storage", "{}")
-                                            : send("GET", "/api/v1/library/storage");
-    if (fail(response, &result))
-        return result;
-    json::Value value;
-    if (!json::parse(response.body, &value) || !value.is_object())
-        result.error = tr("Orbit sent unreadable drive details.");
-    else
-        result.value = parse_library_storage(value);
-    return result;
-}
-
 Result<FileListing> Client::files_list(const std::string &storage_id, const std::string &path)
 {
     Result<FileListing> result;
@@ -438,13 +423,6 @@ Result<LibrarySnapshot> Client::library_action(const LibraryRequest &request)
         body += ",\"sourceKey\":";
         body += json::quote(request.source_key);
     }
-    if (!request.destination_id.empty())
-    {
-        body += ",\"destinationId\":";
-        body += json::quote(request.destination_id);
-    }
-    if (request.job_id > 0)
-        body += ",\"jobId\":" + std::to_string(request.job_id);
     if (request.confirmed)
         body += ",\"confirmed\":true";
     body += ",\"requestId\":";

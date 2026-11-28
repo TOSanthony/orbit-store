@@ -1,11 +1,11 @@
-/* Download receipts, package installation and ShadowMount registration.
+/* Download receipts and package installation.
  * No caller-supplied absolute path reaches AppInstUtil. Files are opened below
  * the original drive with O_NOFOLLOW, then revalidated before submission.
  * A receipt's files are in the drive's homebrew folder, or (from Files) in
  * the folder its "folder" names, from the drive's top.
- * Installation is explicit. Scanning a newly finished image is automatic.
- * With deletePackages on, a package is deleted only after the PS5 reports it
- * installed, and only if it is still the file that was checked. */
+ * Installation is explicit. With deletePackages on, a package is deleted only
+ * after the PS5 reports it installed, and only if it is still the file that
+ * was checked. */
 #include "packages.h"
 #include "extract.h"
 #include <dirent.h>
@@ -218,7 +218,6 @@ void packages_completed(const Job *pin, const char *origin, const char *output, 
     text(r, "state", "checking"); text(r, "message", "Checking downloaded files…");
     cJSON_AddArrayToObject(r, "packages");
     cJSON_AddBoolToObject(r, "autoScan", scan);
-    text(r, "shadowMount", "none");
     cJSON_AddItemToArray(receipts, r); dirty = true;
     pthread_cond_signal(&changed); pthread_mutex_unlock(&lock);
 }
@@ -256,7 +255,7 @@ static int examine(int fd, cJSON *p, struct stat *st) {
     text(p, "contentId", cid); text(p, "platform", ps5 ? "ps5" : "ps4");
     return 0;
 }
-static int walk(int parent, const char *name, const char *prefix, cJSON *r, unsigned depth, unsigned *visited, bool *mountable) {
+static int walk(int parent, const char *name, const char *prefix, cJSON *r, unsigned depth, unsigned *visited) {
     if (++*visited > FILE_LIMIT || depth > 16 || !extract_name_ok(name)) return -1;
     struct stat st;
     if (fstatat(parent, name, &st, AT_SYMLINK_NOFOLLOW) || st.st_dev != (dev_t)ident(r, "device")) return -1;
@@ -271,12 +270,11 @@ static int walk(int parent, const char *name, const char *prefix, cJSON *r, unsi
         int result = 0; struct dirent *entry;
         while ((entry = readdir(dir))) {
             if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
-            if (walk(fd, entry->d_name, relative_path, r, depth + 1, visited, mountable)) { result = -1; break; }
+            if (walk(fd, entry->d_name, relative_path, r, depth + 1, visited)) { result = -1; break; }
         }
         closedir(dir); return result;
     }
     if (!S_ISREG(st.st_mode) || st.st_nlink != 1) return -1;
-    if (extension(name, ".exfat") || extension(name, ".ffpfsc") || extension(name, ".ffpkg") || !strcasecmp(name, "eboot.bin")) *mountable = true;
     if (!extension(name, ".pkg") && !extension(name, ".fpkg")) return 0;
     cJSON *list = cJSON_GetObjectItemCaseSensitive(r, "packages");
     if (cJSON_GetArraySize(list) >= PACKAGE_LIMIT) return -1;
@@ -305,18 +303,17 @@ static void inspect(cJSON *r) {
         }
     }
     int root = storage_open_path(&pin, folder_of(r));
-    unsigned visited = 0; bool mountable = false;
-    int code = root < 0 ? -1 : walk(root, json_text(r, "output"), "", r, 0, &visited, &mountable);
+    unsigned visited = 0;
+    int code = root < 0 ? -1 : walk(root, json_text(r, "output"), "", r, 0, &visited);
     if (root >= 0) close(root);
     text(r, "state", code ? "error" : "ready");
     text(r, "message", code ? "Could not check the downloaded files. Reconnect the original drive and try again." : "");
     if (code) { cJSON_DeleteItemFromObjectCaseSensitive(r, "packages"); cJSON_AddArrayToObject(r, "packages"); }
-    else if (mountable) text(r, "shadowMount", yes(r, "autoScan") ? "pending" : "available");
 }
 static cJSON *public_record(const cJSON *r) {
     if (!r) return cJSON_CreateNull();
     cJSON *out = cJSON_CreateObject();
-    const char *keys[] = {"id", "origin", "state", "message", "shadowMount", "shadowMountMessage", "storageId", "output", "title", "addonId", "baseGameId", "baseGameTitle", "addonType", "contentId", "delivery"};
+    const char *keys[] = {"id", "origin", "state", "message", "storageId", "output", "title", "addonId", "baseGameId", "baseGameTitle", "addonType", "contentId", "delivery"};
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) text(out, keys[i], json_text(r, keys[i]));
     const cJSON *requirements = cJSON_GetObjectItemCaseSensitive(r, "requirements");
     if (requirements) cJSON_AddItemToObject(out, "requirements", cJSON_Duplicate(requirements, true));
@@ -380,7 +377,7 @@ int packages_stream(const cJSON *input, const char *peer, char *error, size_t ca
     } else {
         cJSON *r = cJSON_CreateObject(), *p = cJSON_CreateObject();
         text(r, "id", id); text(r, "origin", origin); text(r, "output", name); text(r, "title", name);
-        text(r, "state", "ready"); text(r, "shadowMount", "none"); text(r, "delivery", "stream");
+        text(r, "state", "ready"); text(r, "delivery", "stream");
         cJSON_AddBoolToObject(r, "stream", true); text(r, "streamUrl", url);
         text(p, "id", "000000000001"); text(p, "filename", name); number(p, "sizeBytes", size);
         text(p, "state", "queued"); text(p, "message", "Waiting to install from your computer…");
@@ -417,10 +414,7 @@ int packages_action(const cJSON *input, char *error, size_t cap) {
     else if (!started || stopping || broken) { code = 503; copy_text(error, cap, "The package installer is unavailable. Your downloaded files are safe."); }
     else if (!r) { code = 404; copy_text(error, cap, "This completed download has not been checked yet."); }
     else if (yes(r, "stream") && strcmp(action, "check")) { code = 409; copy_text(error, cap, "Manage this streaming installation in Orbit Zero."); }
-    else if (!strcmp(action, "scan")) {
-        if (!strcmp(json_text(r, "shadowMount"), "none")) { code = 409; copy_text(error, cap, "No ShadowMount game image or folder was found in this download."); }
-        else { text(r, "shadowMount", "pending"); text(r, "shadowMountMessage", "Waiting for ShadowMount…"); number(r, "scanChecks", 0); number(r, "scanAfter", 0); }
-    } else if (!strcmp(action, "inspect")) {
+    else if (!strcmp(action, "inspect")) {
         bool active = false; cJSON *item;
         cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(r, "packages")) if (in_flight(item)) active = true;
         if (active) { code = 409; copy_text(error, cap, "Check the current installation before checking this download again."); }
@@ -450,7 +444,7 @@ int packages_download_action(const char *origin, const char *action, char *error
     pthread_mutex_lock(&lock); cJSON *r = find_origin(origin); text(input, "downloadId", json_text(r, "id")); pthread_mutex_unlock(&lock);
     if (!strncmp(action, "install-", 8)) { text(input, "action", "install"); text(input, "packageId", action + 8); }
     else if (!strncmp(action, "check-", 6) && strcmp(action, "check-packages")) { text(input, "action", "check"); text(input, "packageId", action + 6); }
-    else text(input, "action", !strcmp(action, "scan-library") ? "scan" : "inspect");
+    else text(input, "action", "inspect");
     int code = packages_action(input, error, cap); cJSON_Delete(input); return code;
 }
 /* Files' receipts aren't tied to a download that can be cleared: when the history
@@ -458,8 +452,7 @@ int packages_download_action(const char *origin, const char *action, char *error
 static bool forget_files_receipt(void) {
     cJSON *r, *p;
     cJSON_ArrayForEach(r, receipts) {
-        if (strncmp(json_text(r, "origin"), "files-", 6) || !strcmp(json_text(r, "state"), "checking") ||
-            !strcmp(json_text(r, "shadowMount"), "pending") || !strcmp(json_text(r, "shadowMount"), "requested")) continue;
+        if (strncmp(json_text(r, "origin"), "files-", 6) || !strcmp(json_text(r, "state"), "checking")) continue;
         bool active = false;
         cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(r, "packages")) if (in_flight(p)) active = true;
         if (active) continue;
@@ -469,9 +462,9 @@ static bool forget_files_receipt(void) {
     }
     return false;
 }
-/* Files' Install on PS5: a receipt for one package, game image or game folder in
- * any folder of a drive. Checked by the worker, then its packages install and
- * an image or folder goes to ShadowMount. The same file again reuses its receipt. */
+/* Files' Install on PS5: a receipt for one package, in any folder of a drive.
+ * Checked by the worker, then its packages install. The same file again
+ * reuses its receipt. */
 int packages_install_path(const Job *pin, const char *folder, const char *output, const char *origin,
                           char *error, size_t cap) {
     if ((strcmp(folder, ".") && !relative(folder)) || !extract_name_ok(output) || output[0] == '.') {
@@ -483,14 +476,11 @@ int packages_install_path(const Job *pin, const char *folder, const char *output
     if (!receipts || stopping || broken || !started) { code = 503; copy_text(error, cap, "The package installer is unavailable. Your files are safe."); }
     else if (r) {
         cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(r, "packages")) if (in_flight(p)) code = 409;
-        if (code == 409 || !strcmp(json_text(r, "state"), "checking") || !strcmp(json_text(r, "shadowMount"), "pending") ||
-            !strcmp(json_text(r, "shadowMount"), "requested")) {
+        if (code == 409 || !strcmp(json_text(r, "state"), "checking")) {
             code = 409; copy_text(error, cap, "This is already being installed. Check its progress in Files.");
         } else {
             text(r, "state", "checking"); text(r, "message", "Checking files…");
             cJSON_DeleteItemFromObjectCaseSensitive(r, "packages"); cJSON_AddArrayToObject(r, "packages");
-            text(r, "shadowMount", "none"); text(r, "shadowMountMessage", "");
-            number(r, "scanChecks", 0); number(r, "scanAfter", 0);
             cJSON_DeleteItemFromObjectCaseSensitive(r, "autoInstall"); cJSON_AddBoolToObject(r, "autoInstall", true);
             dirty = true;
         }
@@ -507,7 +497,6 @@ int packages_install_path(const Job *pin, const char *folder, const char *output
         text(r, "state", "checking"); text(r, "message", "Checking files…");
         cJSON_AddArrayToObject(r, "packages");
         cJSON_AddBoolToObject(r, "autoScan", true); cJSON_AddBoolToObject(r, "autoInstall", true);
-        text(r, "shadowMount", "none");
         cJSON_AddItemToArray(receipts, r); dirty = true;
     }
     if (code == 202) pthread_cond_signal(&changed);
@@ -538,7 +527,6 @@ static void package_result(const char *rid, const char *pid, const char *state, 
     }
     pthread_mutex_unlock(&lock);
 }
-extern bool library_package_waiting(void);
 typedef struct { unsigned char bytes[0x440]; size_t used; uint64_t total; } StreamHeader;
 static size_t stream_bytes(char *data, size_t size, size_t count, void *opaque) {
     StreamHeader *h = opaque; size_t n = size * count;
@@ -589,7 +577,6 @@ static void submit(cJSON *r, cJSON *p) {
     if (yes(r, "stream")) { submit_stream(r, p); return; }
     /* A Library move accepted before Install must finish first. New moves of
      * this source are already blocked by the queued package's path guard. */
-    if (library_package_waiting()) return;
     const char *rid = json_text(r, "id"), *pid = json_text(p, "id");
     struct stat st; char error[256] = "", cid[49] = "", path[2400];
     int fd = open_file(r, json_text(p, "filename"), &st);
@@ -652,9 +639,6 @@ static void poll(cJSON *r, cJSON *p) {
     if (!strcmp(state, "installed") || !strcmp(state, "error"))
         notify_install(json_text(r, "title"), !strcmp(state, "installed"), cleanup);
 }
-/* Library's bounded loopback calls. No package/queue lock is held while they run.
- * manual: the game is outside a homebrew folder, so ShadowMount adds it by path. */
-extern int library_scan_completed(const char *path, bool request, bool manual, char *message, size_t cap);
 /* Files' installs: once checked, a receipt's packages queue at once. */
 static void install_checked(cJSON *r) {
     if (!yes(r, "autoInstall")) return;
@@ -684,8 +668,6 @@ static void *run(void *unused) {
             }
             if (record) break;
             if (!strcmp(json_text(r, "state"), "checking")) { record = r; action = "inspect"; break; }
-            if ((!strcmp(json_text(r, "shadowMount"), "pending") || !strcmp(json_text(r, "shadowMount"), "requested")) &&
-                time(NULL) >= json_int(r, "scanAfter")) { record = r; action = "scan"; break; }
         }
         if (dirty) persist();
         cJSON *copy = record ? cJSON_Duplicate(record, true) : NULL;
@@ -698,34 +680,12 @@ static void *run(void *unused) {
                 if (live) {
                     text(live, "device", json_text(copy, "device")); text(live, "inode", json_text(copy, "inode"));
                     text(live, "state", json_text(copy, "state")); text(live, "message", json_text(copy, "message"));
-                    text(live, "shadowMount", json_text(copy, "shadowMount"));
                     cJSON_ReplaceItemInObjectCaseSensitive(live, "packages", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(copy, "packages"), true));
                     install_checked(live); dirty = true;
                 }
                 pthread_mutex_unlock(&lock);
             } else if (!strcmp(action, "submit")) submit(copy, copy_package);
             else if (!strcmp(action, "poll")) poll(copy, copy_package);
-            else {
-                char path[1900], message[256] = "";
-                receipt_path(copy, json_text(copy, "output"), path, sizeof path);
-                Job pin; pin_from(copy, &pin); int dir = storage_open_path(&pin, folder_of(copy)); struct stat output;
-                bool present = dir >= 0 && !fstatat(dir, json_text(copy, "output"), &output, AT_SYMLINK_NOFOLLOW) &&
-                    output.st_dev == pin.device && (S_ISDIR(output.st_mode) || S_ISREG(output.st_mode));
-                if (dir >= 0) close(dir);
-                int code = present ? library_scan_completed(path, !strcmp(json_text(copy, "shadowMount"), "pending"),
-                                                            strcmp(folder_of(copy), "homebrew") != 0, message, sizeof message) : -1;
-                if (!present) copy_text(message, sizeof message, "Reconnect the original drive before scanning with ShadowMount.");
-                pthread_mutex_lock(&lock); cJSON *live = find(json_text(copy, "id"));
-                if (live) {
-                    text(live, "shadowMount", code == 0 ? "registered" : code == 1 ? "requested" : code == 2 ? "pending" : "unavailable");
-                    text(live, "shadowMountMessage", message); number(live, "scanAfter", (double)time(NULL) + 10);
-                    int tries = (int)json_int(live, "scanChecks") + (code == 1);
-                    number(live, "scanChecks", tries);
-                    if (tries >= 12 && code == 1) { text(live, "shadowMount", "unconfirmed"); text(live, "shadowMountMessage", "ShadowMount has not confirmed this game yet. Check Library or select Scan with ShadowMount to try again."); }
-                    dirty = true;
-                }
-                pthread_mutex_unlock(&lock);
-            }
         }
         cJSON_Delete(copy); cJSON_Delete(copy_package);
         pthread_mutex_lock(&lock);

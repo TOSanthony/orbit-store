@@ -518,15 +518,6 @@ void Store::run_file_action(api::Client::FileRequest request)
     signal_.notify();
 }
 
-void Store::want_library_storage(bool wanted, bool refresh)
-{
-    const bool was = want_storage_.exchange(wanted);
-    if (refresh)
-        storage_refresh_.store(true);
-    if (wanted && (!was || refresh))
-        refresh_now();
-}
-
 void Store::worker()
 {
     double next_poll = 0.0;
@@ -981,15 +972,11 @@ void Store::poll_once()
         });
 
     // Favourites and the Library (cheap reads: the backend answers from its
-    // cache and limits ShadowMount reads itself).
+    // own cache of Orbit's installed-PKG scan).
     api::Result<std::string> open_request = client_.open_request();
     api::Result<std::vector<std::string>> favourites = client_.favourites();
     api::Result<std::vector<SavedFilter>> saved_filters = client_.saved_filters();
     api::Result<LibrarySnapshot> library = client_.library(false);
-    api::Result<LibraryStorage> storage;
-    const bool want_storage = want_storage_.load();
-    if (want_storage)
-        storage = client_.library_storage(storage_refresh_.exchange(false));
     api::Result<FileOperation> operation;
     const bool want_files = want_files_.load();
     if (want_files)
@@ -997,7 +984,7 @@ void Store::poll_once()
     inbox_.post(
         [this, open_request = std::move(open_request), favourites = std::move(favourites),
          saved_filters = std::move(saved_filters), library = std::move(library),
-         storage = std::move(storage), want_storage, operation = std::move(operation), want_files]() mutable
+         operation = std::move(operation), want_files]() mutable
         {
             if (open_request.ok() && !open_request.value.empty())
                 state_.pending_open_game = std::move(open_request.value);
@@ -1025,11 +1012,6 @@ void Store::poll_once()
             else if (!library.unreachable())
             {
                 state_.library_error = library.error;
-            }
-            if (want_storage && storage.ok())
-            {
-                state_.library_storage = std::move(storage.value);
-                state_.have_library_storage = true;
             }
             ++state_.serial;
         });

@@ -1102,10 +1102,6 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
             cJSON_Delete(input);
             return json_response(c, 200, library_snapshot(post));
         }
-        if ((get || post) && !strcmp(url, "/api/v1/library/storage")) {
-            cJSON_Delete(input);
-            return json_response(c, 200, library_storage_snapshot(post));
-        }
         if (post && !strcmp(url, "/api/v1/library/actions")) {
             char e[256] = {0};
             int code = library_action(input, e, sizeof e);

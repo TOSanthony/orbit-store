@@ -9,7 +9,6 @@ import { Downloads } from "./Downloads";
 import { GameUpdates } from "./GameUpdates";
 import { Library } from "./Library";
 import { useLibrary } from "./useLibrary";
-import { StorageOverview } from "./LibraryActions";
 import { gameState, inLibrary } from "./collection";
 import { Select } from "./Select";
 import { BrowserNotice } from "./BrowserNotice";
@@ -150,10 +149,7 @@ export default function App() {
   const [downloadTarget, setDownloadTarget] = useState<string | null>(null);
   const [heroFavoriteBusy, setHeroFavoriteBusy] = useState(false);
   const [heroFavoriteError, setHeroFavoriteError] = useState("");
-  const library = useLibrary(
-    !!orbit.system?.paired,
-    tab === "Library" || storageOpen || settingsPage === "storage",
-  );
+  const library = useLibrary(!!orbit.system?.paired);
   const collectionStates = useMemo(
     () =>
       new Map(
@@ -801,13 +797,6 @@ export default function App() {
   // Storage and downloads, the same in Store's dialog and the settings page.
   const storagePanel = (
     <>
-          <StorageOverview
-            feedback
-            model={library}
-            openGame={(g) =>
-              openLibrary({ titleId: g.titleId, path: g.path, title: g.title })
-            }
-          />
           <h2 className="download-storage-heading">
             {t("Download destinations")}
           </h2>

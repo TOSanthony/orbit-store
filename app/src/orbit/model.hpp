@@ -242,7 +242,7 @@ struct PackageInstallation
 struct Job : AddonInfo
 {
     bool installation_available = false;
-    std::string installation_state, installation_message, shadowmount_state, shadowmount_message;
+    std::string installation_state, installation_message;
     std::vector<PackageInstallation> packages;
     bool can_refresh_link = false;
     std::string id;
@@ -280,7 +280,7 @@ struct JobProgress
 };
 JobProgress job_progress(const Job &job);
 
-// The Library (docs/library.md): ShadowMount's inventory as Orbit reports it.
+// The Library (docs/library.md): the PKG games Orbit finds installed on the console.
 struct LibraryGame
 {
     std::string title_id;
@@ -288,19 +288,9 @@ struct LibraryGame
     std::string platform; // "ps5", "ps4" or "unknown"
     std::string format;
     std::string path;
-    std::string runtime_path;
     std::string source_key;
     std::string location;
-    bool installed = false;
-    bool mounted = false;
-    bool on_drive = false;
-    // Listed by Orbit because the running ShadowMount doesn't list installed PKGs.
-    bool found_by_orbit = false;
-    bool managed = false;
-    bool can_manage_source = false;
-    double installed_size = -1.0; // bytes, or -1 when not reported
-    double size = -1.0;           // bytes, or -1 when unknown
-    std::string size_status;      // ready, unknown, unavailable
+    double size = -1.0; // bytes, or -1 when unknown
 };
 
 struct LibraryAction
@@ -312,75 +302,26 @@ struct LibraryAction
     std::string message;
 };
 
-struct StorageJob
-{
-    int id = 0;
-    std::string operation;
-    std::string state;
-    std::string title_id;
-    std::string source;
-    std::string destination;
-    std::string error;
-    double total = 0.0;
-    double processed = 0.0;
-    double speed = 0.0;
-    bool active = false;
-    bool cancellable = false;
-    bool cancel_requested = false;
-};
-
 struct LibrarySnapshot
 {
-    std::string status; // idle, ready, unavailable, unsupported, error
+    std::string status; // idle, ready, unavailable
     std::string message;
-    std::string provider;
-    std::string provider_version;
     bool busy = false;
     bool stale = false;
     double checked_at = 0.0;
     double updated_at = 0.0;
     double refresh_after = 0.0;
     std::vector<LibraryGame> games;
-    std::vector<std::string> capabilities;
     bool has_action = false;
     LibraryAction action;
-    bool has_storage_job = false;
-    StorageJob storage_job;
-    std::string storage_error;
-    bool storage_busy = false;
-    bool scanning = false;  // ShadowMount is scanning on its own, or registering what it found
-    bool measuring = false; // game sizes are being measured on their own
 
     bool ready() const
     {
         return status == "ready";
     }
-    bool can(std::string_view capability) const;
-    // A Library action or storage job is queued or running.
+    // A Library action is queued or running.
     bool working() const;
     const LibraryGame *game(std::string_view title_id, std::string_view source_key) const;
-};
-
-struct LibraryDrive
-{
-    std::string id;
-    std::string path;
-    std::string label;
-    std::string filesystem;
-    bool read_only = false;
-    double total = 0.0;
-    double free = 0.0;
-    double used = 0.0;
-};
-
-struct LibraryStorage
-{
-    std::vector<LibraryDrive> drives;
-    std::vector<LibraryDrive> destinations;
-    bool busy = false;
-    bool stale = false;
-    double updated_at = 0.0;
-    std::string error;
 };
 
 // Files: what is on the console's drives, by drive and a path from its top
@@ -588,7 +529,6 @@ std::vector<Drive> parse_storage(const json::Value &value);
 std::vector<Job> parse_jobs(const json::Value &value);
 std::vector<std::string> parse_favourites(const json::Value &value);
 LibrarySnapshot parse_library(const json::Value &value);
-LibraryStorage parse_library_storage(const json::Value &value);
 FileListing parse_file_listing(const json::Value &value);
 // {operation: ...}: false when there is none.
 bool parse_file_operation(const json::Value &value, FileOperation *operation);

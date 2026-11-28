@@ -315,8 +315,7 @@ std::string addon_requirements(const AddonInfo &i, const std::vector<LibraryGame
     if (!i.requirement_notes.empty()) out += "\n" + i.requirement_notes;
     const bool matching = std::any_of(library.begin(), library.end(), [&](const LibraryGame &g)
     {
-        return (g.installed || g.on_drive) &&
-               std::find(i.required_title_ids.begin(), i.required_title_ids.end(), g.title_id) != i.required_title_ids.end();
+        return std::find(i.required_title_ids.begin(), i.required_title_ids.end(), g.title_id) != i.required_title_ids.end();
     });
     out += "\n" + std::string(matching ? tr("A matching base-game title ID was found. This does not confirm edition, version or DLC compatibility.")
                                        : tr("The required base game could not be confirmed. Check its title ID, edition and version before installing this add-on."));
@@ -422,8 +421,6 @@ std::vector<Job> parse_jobs(const json::Value &value)
         job.installation_available = installation.flag("available");
         job.installation_state = installation.text("state");
         job.installation_message = installation.text("message");
-        job.shadowmount_state = installation.text("shadowMount");
-        job.shadowmount_message = installation.text("shadowMountMessage");
         for (const auto &p : installation["packages"].items()) {
             PackageInstallation pkg;
             pkg.id = p.text("id"); pkg.filename = p.text("filename"); pkg.platform = p.text("platform");
@@ -568,20 +565,6 @@ double optional_bytes(const json::Value &value)
     return value.is_number() ? value.as_number() : -1.0;
 }
 
-LibraryDrive parse_library_drive(const json::Value &item)
-{
-    LibraryDrive drive;
-    drive.id = item.text("id");
-    drive.path = item.text("path");
-    drive.label = item.text("label");
-    drive.filesystem = item.text("filesystem");
-    drive.read_only = item.flag("readOnly");
-    drive.total = item.number("totalBytes");
-    drive.free = item.number("freeBytes");
-    drive.used = item.number("usedBytes");
-    return drive;
-}
-
 } // namespace
 
 LibrarySnapshot parse_library(const json::Value &value)
@@ -589,8 +572,6 @@ LibrarySnapshot parse_library(const json::Value &value)
     LibrarySnapshot snapshot;
     snapshot.status = value.text("status");
     snapshot.message = value.text("message");
-    snapshot.provider = value.text("provider");
-    snapshot.provider_version = value.text("providerVersion");
     snapshot.busy = value.flag("busy");
     snapshot.stale = value.flag("stale");
     snapshot.checked_at = value.number("checkedAt");
@@ -606,24 +587,10 @@ LibrarySnapshot parse_library(const json::Value &value)
         game.platform = item.text("platform");
         game.format = item.text("format");
         game.path = item.text("path");
-        game.runtime_path = item.text("runtimePath");
         game.source_key = item.text("sourceKey");
         game.location = item.text("location");
-        game.installed = item.flag("installed");
-        game.mounted = item.flag("mounted");
-        game.on_drive = item.flag("onDrive");
-        game.found_by_orbit = item.flag("foundByOrbit");
-        game.managed = item.flag("managed");
-        game.can_manage_source = item.flag("canManageSource");
-        game.installed_size = optional_bytes(item["installedSizeBytes"]);
         game.size = optional_bytes(item["sizeBytes"]);
-        game.size_status = item.text("sizeStatus");
         snapshot.games.push_back(std::move(game));
-    }
-    for (const json::Value &item : value["capabilities"].items())
-    {
-        if (item.is_string())
-            snapshot.capabilities.push_back(item.as_string());
     }
     const json::Value &action = value["action"];
     if (action.is_object())
@@ -635,44 +602,7 @@ LibrarySnapshot parse_library(const json::Value &value)
         snapshot.action.state = action.text("state");
         snapshot.action.message = action.text("message");
     }
-    const json::Value &job = value["storageJob"];
-    if (job.is_object())
-    {
-        snapshot.has_storage_job = true;
-        StorageJob &out = snapshot.storage_job;
-        out.id = static_cast<int>(job["id"].as_int());
-        out.operation = job.text("operation");
-        out.state = job.text("state");
-        out.title_id = job.text("titleId");
-        out.source = job.text("source");
-        out.destination = job.text("destination");
-        out.error = job.text("error");
-        out.total = job.number("totalBytes");
-        out.processed = job.number("processedBytes");
-        out.speed = job.number("speed");
-        out.active = job.flag("active");
-        out.cancellable = job.flag("cancellable");
-        out.cancel_requested = job.flag("cancelRequested");
-    }
-    snapshot.storage_error = value.text("storageError");
-    snapshot.storage_busy = value.flag("storageBusy");
-    snapshot.scanning = value.flag("scanning");
-    snapshot.measuring = value.flag("measuring");
     return snapshot;
-}
-
-LibraryStorage parse_library_storage(const json::Value &value)
-{
-    LibraryStorage storage;
-    for (const json::Value &item : value["drives"].items())
-        storage.drives.push_back(parse_library_drive(item));
-    for (const json::Value &item : value["destinations"].items())
-        storage.destinations.push_back(parse_library_drive(item));
-    storage.busy = value.flag("busy");
-    storage.stale = value.flag("stale");
-    storage.updated_at = value.number("updatedAt");
-    storage.error = value.text("error");
-    return storage;
 }
 
 FileListing parse_file_listing(const json::Value &value)
@@ -872,15 +802,9 @@ TvAppStatus parse_tv_app(const json::Value &value)
     return status;
 }
 
-bool LibrarySnapshot::can(std::string_view capability) const
-{
-    return contains(capabilities, capability);
-}
-
 bool LibrarySnapshot::working() const
 {
-    return (has_action && (action.state == "queued" || action.state == "running")) ||
-           (has_storage_job && storage_job.active) || storage_busy;
+    return has_action && (action.state == "queued" || action.state == "running");
 }
 
 const LibraryGame *LibrarySnapshot::game(std::string_view title_id,
@@ -1164,8 +1088,7 @@ bool in_library(const Game &game, const std::vector<LibraryGame> &library)
 {
     for (const Release &release : game.releases)
         for (const LibraryGame &copy : library)
-            if (release.addon_id.empty() && copy.title_id == release.title_id && copy.platform == release.platform &&
-                (copy.on_drive || copy.installed))
+            if (release.addon_id.empty() && copy.title_id == release.title_id && copy.platform == release.platform)
                 return true;
     return false;
 }
@@ -1464,13 +1387,12 @@ CollectionState release_state(const Release &release, const std::vector<Job> &jo
         state.job = job;
         return state;
     }
-    // ShadowMount reports no trustworthy version, so a versioned option is
-    // never treated as already in the Library on the strength of its title ID.
+    // Orbit reports no trustworthy version, so a versioned option is never
+    // treated as already in the Library on the strength of its title ID.
     const LibraryGame *related = nullptr;
     for (const LibraryGame &copy : library)
     {
-        if (!release.addon_id.empty() || copy.title_id != release.title_id || copy.platform != release.platform ||
-            !(copy.on_drive || copy.installed))
+        if (!release.addon_id.empty() || copy.title_id != release.title_id || copy.platform != release.platform)
             continue;
         if (related == nullptr)
             related = &copy;
@@ -1478,7 +1400,7 @@ CollectionState release_state(const Release &release, const std::vector<Job> &jo
         const std::string_view name = slash == std::string::npos
                                           ? std::string_view(copy.path)
                                           : std::string_view(copy.path).substr(slash + 1);
-        if (copy.on_drive && copy.format == release.format && release.version.empty() &&
+        if (copy.format == release.format && release.version.empty() &&
             name == release.filename && (copy.size < 0.0 || copy.size == release.size_bytes))
         {
             state.kind = CollectionState::Kind::library;

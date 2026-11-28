@@ -99,8 +99,6 @@ struct Snapshot
     bool have_library = false;
     LibrarySnapshot library;
     std::string library_error; // why the last Library read failed
-    bool have_library_storage = false;
-    LibraryStorage library_storage;
     // Files: the folder last read, and the running (or last) operation.
     bool have_files = false;
     FileListing files;
@@ -262,9 +260,6 @@ class Store
     void refresh_library();
     // A request_id is filled in here.
     void run_library_action(api::Client::LibraryRequest request);
-    // Library storage (drives and copy/move destinations) is read only while
-    // a screen needs it; refresh asks for a read sooner.
-    void want_library_storage(bool wanted, bool refresh = false);
     // Files: reads a drive's folder (an empty drive clears the listing). The
     // operation is read on every poll while Files is open.
     void open_files(const std::string &storage_id, const std::string &path);
@@ -428,9 +423,7 @@ class Store
     bool stopping_ = false;
     std::atomic<bool> fast_{false};
     std::atomic<bool> provider_poll_{false};
-    std::atomic<bool> want_storage_{false};
     std::atomic<bool> want_files_{false};
-    std::atomic<bool> storage_refresh_{false};
     std::atomic<bool> want_settings_{false};
     std::atomic<bool> session_refresh_{false};
     Thread thread_;

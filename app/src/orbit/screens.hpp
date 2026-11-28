@@ -576,7 +576,7 @@ class BrowseScreen final : public Screen
     void keep_filters_in_range();
 };
 
-// Library: ShadowMount's inventory as Orbit reports it (src/Library.tsx):
+// Library: the PKG games Orbit finds installed on the console (src/Library.tsx):
 // games installed on the console and sources on its drives, their details,
 // mount and unmount, copy and move between drives, and drive storage.
 class LibraryScreen final : public Screen
@@ -590,7 +590,7 @@ class LibraryScreen final : public Screen
     std::vector<hui::ui::Hint> hints() const override;
     bool modal() const override
     {
-        return keyboard_open_ || picker_.open || !selected_.empty() || scan_open_ || xb_menu_.open ||
+        return keyboard_open_ || picker_.open || !selected_.empty() || xb_menu_.open ||
                pn_picker_ >= 0 || pn_bar_open_ || files_modal();
     }
     bool page(int step) override;
@@ -634,7 +634,7 @@ class LibraryScreen final : public Screen
         files_paste,
         files_unclip,   // cancels the copy or move waiting for a folder
         // in the details panel
-        action, // index: 0 mount/unmount, 1 copy, 2 move
+        action, // index 3: delete
         destination,
         confirm,
         back,
@@ -653,7 +653,6 @@ class LibraryScreen final : public Screen
     std::vector<Control> panel_controls() const;
     void refilter();
     const LibraryGame *selected_game() const;
-    std::vector<const LibraryDrive *> destinations() const;
     std::vector<std::string> filter_values() const;
     std::vector<std::string> picker_options(int *selected) const;
     float content_height() const;
@@ -806,9 +805,6 @@ class LibraryScreen final : public Screen
     ui::Ease panel_in_;
     std::uint64_t action_serial_ = 0;
     std::string error_;
-    // The scan dialog.
-    bool scan_open_ = false;
-    int scan_button_ = 0;
     // Files.
     std::string files_drive_; // "" lists the drives
     std::string files_path_;  // from the drive's top

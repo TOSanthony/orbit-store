@@ -3,18 +3,15 @@ import { api } from "./api";
 import { t } from "./i18n";
 import { useSnapshot } from "./useSnapshot";
 import { refreshDeadline } from "./snapshot";
-import type { LibrarySnapshot, LibraryStorage } from "./types";
+import type { LibrarySnapshot } from "./types";
 
-export function useLibrary(paired: boolean, includeStorage: boolean) {
+export function useLibrary(paired: boolean) {
   const [snapshot, setSnapshot] = useSnapshot<LibrarySnapshot | null>(null);
-  const [storage, setStorage] = useSnapshot<LibraryStorage | null>(null);
   const [error, setError] = useState("");
-  const [storageError, setStorageError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [refreshAt, setRefreshAt] = useState(0);
   const epoch = useRef(0);
   const reads = useRef<Promise<void> | null>(null);
-  const storageReads = useRef<Promise<void> | null>(null);
   const read = useCallback(
     async (manual = false) => {
       if (!paired) return;
@@ -45,42 +42,11 @@ export function useLibrary(paired: boolean, includeStorage: boolean) {
     },
     [paired, setSnapshot],
   );
-  const readStorage = useCallback(
-    async (manual = false) => {
-      if (!paired) return;
-      if (storageReads.current) {
-        await storageReads.current;
-        if (!manual) return;
-      }
-      const generation = epoch.current;
-      const task = (async () => {
-        try {
-          const next = await api<LibraryStorage>(
-            "/library/storage",
-            manual ? {} : undefined,
-          );
-          if (generation === epoch.current) {
-            setStorage(next);
-            setStorageError("");
-          }
-        } catch (e) {
-          if (generation === epoch.current)
-            setStorageError((e as Error).message);
-        }
-      })();
-      storageReads.current = task;
-      await task;
-      if (storageReads.current === task) storageReads.current = null;
-    },
-    [paired, setStorage],
-  );
   useEffect(() => {
     epoch.current++;
     if (!paired) {
       setSnapshot(null);
-      setStorage(null);
       setError("");
-      setStorageError("");
     }
     void read();
     // One shared inventory subscription feeds cards, details, downloads and Library.
@@ -90,12 +56,6 @@ export function useLibrary(paired: boolean, includeStorage: boolean) {
       clearInterval(timer);
     };
   }, [paired, read]);
-  useEffect(() => {
-    if (!paired || !includeStorage) return;
-    void readStorage();
-    const timer = setInterval(() => void readStorage(), 2000);
-    return () => clearInterval(timer);
-  }, [paired, includeStorage, readStorage]);
   useEffect(() => {
     if (!refreshAt) return;
     const timer = setTimeout(
@@ -127,21 +87,13 @@ export function useLibrary(paired: boolean, includeStorage: boolean) {
     submitting || ["queued", "running"].includes(snapshot?.action?.state || "");
   return {
     snapshot,
-    storage,
     error,
-    storageError,
     refreshAt,
     read,
-    readStorage,
     run,
     actionBusy,
-    working: actionBusy || !!snapshot?.storageBusy,
+    working: actionBusy,
     stale: !!error || !!snapshot?.stale,
-    can: (capability: string) =>
-      !error &&
-      snapshot?.status === "ready" &&
-      !snapshot.stale &&
-      snapshot.capabilities.includes(capability),
   };
 }
 export type LibraryModel = ReturnType<typeof useLibrary>;

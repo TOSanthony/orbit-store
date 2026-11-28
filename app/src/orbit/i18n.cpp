@@ -354,7 +354,7 @@ std::string whole_percent(double value)
 
 std::string place(std::string_view name)
 {
-    // "USB storage 2" from Orbit, "USB 2" and "Extended storage 1" from ShadowMount.
+    // "USB storage 2" from Orbit.
     const auto numbered = [&](std::string_view prefix, std::string *number) {
         if (name.size() <= prefix.size() || name.substr(0, prefix.size()) != prefix)
             return false;

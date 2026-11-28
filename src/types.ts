@@ -175,21 +175,11 @@ export interface LibraryGame {
   platform: "ps5" | "ps4" | "unknown";
   format: string;
   path: string;
-  runtimePath: string;
   sourceKey: string;
   location: string;
-  installed: boolean;
-  mounted: boolean;
-  onDrive: boolean;
-  managed: boolean;
-  canManageSource: boolean;
-  installedSizeBytes: number | null;
   sizeBytes: number | null;
-  sizeStatus: "ready" | "unknown" | "unavailable";
   cover?: string;
   coverFallback?: string | null;
-  /** Listed by Orbit because the running ShadowMount doesn't list installed PKGs. */
-  foundByOrbit?: boolean;
 }
 export interface LibraryAction {
   id: string;
@@ -198,55 +188,19 @@ export interface LibraryAction {
   state: "queued" | "running" | "complete" | "error";
   message: string;
 }
-export interface StorageJob {
-  id: number;
-  operation: string;
-  state: string;
-  titleId: string;
-  source: string;
-  destination: string;
-  error: string;
-  result: number;
-  totalBytes: number;
-  processedBytes: number;
-  speed: number;
-  active: boolean;
-  cancellable: boolean;
-  cancelRequested: boolean;
-}
 export interface LibrarySnapshot {
-  status: "idle" | "ready" | "unavailable" | "unsupported" | "error";
+  status: "idle" | "ready" | "unavailable";
   message: string;
-  provider: string;
-  providerVersion: string;
   busy: boolean;
   stale: boolean;
   checkedAt: number;
   updatedAt: number;
   refreshAfter: number;
   games: LibraryGame[];
-  capabilities: string[];
   action: LibraryAction | null;
-  storageJob: StorageJob | null;
-  storageError: string;
-  storageBusy: boolean;
-  // Automatic work: a scan ShadowMount is running, game sizes being measured.
-  scanning?: boolean;
-  measuring?: boolean;
-}
-export interface LibraryDrive {
-  id: string;
-  path: string;
-  mountPoint: string;
-  label: string;
-  filesystem: string;
-  readOnly: boolean;
-  totalBytes: number;
-  freeBytes: number;
-  usedBytes: number;
 }
 // Files: what is on the PS5's drives, by drive and path relative to its top.
-export type FileType = "folder" | "game" | "package" | "image" | "file";
+export type FileType = "folder" | "package" | "file";
 export interface FileEntry {
   name: string;
   folder: boolean;
@@ -279,14 +233,6 @@ export interface FileOperation {
   error: string;
   // Measure: the folder's size.
   sizeBytes: number | null;
-}
-export interface LibraryStorage {
-  drives: LibraryDrive[];
-  destinations: LibraryDrive[];
-  busy: boolean;
-  stale: boolean;
-  updatedAt: number;
-  error: string;
 }
 export interface LibraryTarget {
   titleId?: string;

@@ -1872,7 +1872,6 @@ Intent DownloadsScreen::update_installation(const InputFrame &input, Feedback &f
             if ((pkg.state == "ready" || pkg.state == "error") && job->installation_available) command = "install-" + pkg.id;
             else if (pkg.state == "unconfirmed") command = "check-" + pkg.id;
         } else if (job->installation_state.empty() || job->installation_state == "error") command = "check-packages";
-        else if (!job->shadowmount_state.empty() && job->shadowmount_state != "none" && job->shadowmount_state != "pending" && job->shadowmount_state != "requested" && job->shadowmount_state != "registered") command = "scan-library";
         if (!command.empty()) {
             if (!job->addon_id.empty() && command.rfind("install-", 0) == 0) {
                 install_confirm_ = command; install_reading_ = 0; feedback.play(hui::audio::Cue::modal_open);
@@ -1914,11 +1913,9 @@ void DownloadsScreen::draw_installation(Frame &frame) const
         enabled = enabled && ((job->installation_available && (pkg->state == "ready" || pkg->state == "error")) || pkg->state == "unconfirmed");
         if (pkg->platform == "ps5") ui::paragraph(list, type.regular, tr("PS5 game packages require compatible firmware and jailbreak support. Installation does not change game compatibility."), 320, 650, 20, 1280, 30, ui::color::text3, 2);
     } else {
-        if (!job->shadowmount_message.empty()) message = job->shadowmount_message;
-        else if (job->installation_state == "ready" && message.empty()) message = tr("No installable packages were found in this download.");
-        label = job->installation_state.empty() || job->installation_state == "error" ? tr("Check downloaded files") : tr("Scan with ShadowMount");
-        enabled = enabled && (job->installation_state.empty() || job->installation_state == "error" ||
-            (!job->shadowmount_state.empty() && job->shadowmount_state != "none" && job->shadowmount_state != "registered" && job->shadowmount_state != "pending" && job->shadowmount_state != "requested"));
+        if (job->installation_state == "ready" && message.empty()) message = tr("No installable packages were found in this download.");
+        label = tr("Check downloaded files");
+        enabled = enabled && (job->installation_state.empty() || job->installation_state == "error");
     }
     ui::paragraph(list, type.regular, tr(message), 320, 555, 24, 1280, 34, ui::color::text, 3);
     if (!ctx_.store.action().error.empty()) ui::paragraph(list, type.regular, tr(ctx_.store.action().error), 320, 730, 20, 1280, 29, ui::color::bad, 2);

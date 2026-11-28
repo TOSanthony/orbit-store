@@ -156,7 +156,7 @@ export function CrossbarDownloads({
                     })}${timing ? ` · ${timing}` : ""}`}
               </span>
             )}
-            {focused && job.installation && <span className="xb-row-fine">{job.installation.packages.find(p => ["installing", "unconfirmed", "error", "installed"].includes(p.state))?.message || job.installation.shadowMountMessage}</span>}
+            {focused && job.installation && <span className="xb-row-fine">{job.installation.packages.find(p => ["installing", "unconfirmed", "error", "installed"].includes(p.state))?.message}</span>}
             {focused && job.deliveryPhase && ["queued", "downloading"].includes(job.status) && (
               <span className="xb-row-fine">{t(job.deliveryPhase)}</span>
             )}

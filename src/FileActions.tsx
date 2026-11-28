@@ -46,7 +46,7 @@ export const lockedText = (locked: string) =>
       drive: /* i18n */ "This is the top of the drive.",
       orbit: /* i18n */ "Orbit keeps its own settings and downloads list here.",
       download: /* i18n */ "A download or transfer is using this.",
-      game: /* i18n */ "ShadowMount is using this game. Unmount or uninstall it first.",
+      game: /* i18n */ "This game is installed. Uninstall it first.",
       install: /* i18n */ "The PS5 is installing from this.",
       busy: /* i18n */ "Another file operation is using this.",
     }[locked] || locked,

@@ -1,7 +1,7 @@
 // Panorama's Files: one sideways page like Library's — the drives, or the
 // folder's entries as tiles, then the chosen entry's own group (its actions as
 // tiles and its details), then the folder's tools. Only files: the games are Library's.
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { bytes, type Storage } from "../types";
 import { driveRoot } from "../LibraryActions";
 import type { FilesModel, FileSort } from "../useFiles";
@@ -27,13 +27,11 @@ import { Glyph } from "./Glyph";
 import { PnGroup, PnTile } from "./PanoramaParts";
 
 export function PanoramaFiles({
-  dialogs,
   files,
   drives,
   consoleBrowser,
   tabs,
 }: {
-  dialogs: ReactNode;
   files: FilesModel;
   drives: Storage[];
   consoleBrowser: boolean;
@@ -162,7 +160,6 @@ export function PanoramaFiles({
         )}
       </div>
       <FileDialogs files={files} drives={drives} />
-      {dialogs}
     </section>
   );
 }

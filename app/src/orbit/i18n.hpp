@@ -69,7 +69,7 @@ std::string percent(double value);
 std::string whole_percent(double value);
 // GB and MB as the language writes them (ГБ in Russian, Go in French).
 std::string_view unit(bool giga);
-// Drive and location names from Orbit and ShadowMount, numbered ones too.
+// Drive and location names from Orbit, numbered ones too.
 std::string place(std::string_view name);
 // Catalogue genres combine names: "Adventure / Action".
 std::string genre(std::string_view names);

@@ -67,16 +67,12 @@ export function releaseState(
   if (job && job.status !== "complete")
     return { label: labels[job.status], kind: "download", job };
   const candidates = (release.addonId ? [] : games).filter(
-    (g) =>
-      g.titleId === release.titleId &&
-      g.platform === gamePlatform(release) &&
-      (g.onDrive || g.installed),
+    (g) => g.titleId === release.titleId && g.platform === gamePlatform(release),
   );
-  // ShadowMount does not expose a trustworthy version. Do not suppress a versioned
-  // option on the strength of its title ID, a display name or an old download record.
+  // Do not suppress a versioned option on the strength of its title ID, a
+  // display name or an old download record.
   const exact = candidates.find(
     (g) =>
-      g.onDrive &&
       g.format === release.format &&
       !release.version &&
       g.path.split("/").pop() === release.filename &&
@@ -102,7 +98,7 @@ export function inLibrary(game: Game, games: LibraryGame[]): boolean {
   return game.releases.some(
     (release) =>
       !release.addonId &&
-      games.some((g) => g.titleId === release.titleId && g.platform === gamePlatform(release) && (g.onDrive || g.installed)),
+      games.some((g) => g.titleId === release.titleId && g.platform === gamePlatform(release)),
   );
 }
 export function gameState(

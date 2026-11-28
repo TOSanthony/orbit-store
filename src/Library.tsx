@@ -7,11 +7,7 @@ import {
   type Storage,
 } from "./types";
 import type { LibraryModel } from "./useLibrary";
-import {
-  GameActions,
-  LibraryFeedback,
-  StorageProgress,
-} from "./LibraryActions";
+import { GameActions, LibraryFeedback } from "./LibraryActions";
 import { LocalCover } from "./LocalCover";
 import { Select } from "./Select";
 import { useInfiniteList } from "./infiniteList";
@@ -23,20 +19,6 @@ import { Files } from "./Files";
 import { useFiles } from "./useFiles";
 
 const emptyGames: LibraryGame[] = [];
-const views = ["All games", "Installed", "On drive", "Unavailable"] as const;
-type View = (typeof views)[number];
-const matches = (game: LibraryGame, view: View) =>
-  view === "Installed"
-    ? game.installed
-    : view === "On drive"
-      ? game.onDrive
-      : view === "Unavailable"
-        ? !game.onDrive
-        : true;
-const platformName = (game: LibraryGame) =>
-  game.platform === "unknown"
-    ? t("Platform unknown")
-    : game.platform.toUpperCase();
 const checkedTime = (value: number) =>
   formatDate(new Date(value * 1000), {
     month: "short",
@@ -80,23 +62,6 @@ export function Library({
     </section>
   );
 }
-function StatusLabels({ game }: { game: LibraryGame }) {
-  return (
-    <span className="library-labels">
-      <span className={`library-label ${game.installed ? "installed" : ""}`}>
-        {game.installed ? t("Installed") : t("Not installed")}
-      </span>
-      {game.mounted && (
-        <span className="library-label mounted">{t("Mounted")}</span>
-      )}
-      <span
-        className={`library-label ${game.onDrive ? "available" : "missing"}`}
-      >
-        {game.onDrive ? t("On drive") : t("Source missing")}
-      </span>
-    </span>
-  );
-}
 // Files replaced Storage: Orbit's drives and their folders, only files.
 export type LibrarySection = "games" | "files";
 function Inventory({
@@ -123,12 +88,9 @@ function Inventory({
     document.addEventListener("orbit-page-back", back);
     return () => document.removeEventListener("orbit-page-back", back);
   }, [section, files.up]);
-  const [scan, setScan] = useState(false);
-  const [scanError, setScanError] = useState("");
   const [lookup, setLookup] = useState<LibraryTarget | null>(null);
   const consumed = useRef(0);
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<View>("All games");
   const [location, setLocation] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const games = snapshot?.games || emptyGames;
@@ -137,7 +99,6 @@ function Inventory({
       games
         .filter(
           (g) =>
-            matches(g, view) &&
             (!location || g.location === location) &&
             `${g.title} ${g.titleId} ${g.path} ${g.platform}`
               .toLowerCase()
@@ -148,9 +109,9 @@ function Inventory({
             a.title.localeCompare(b.title) ||
             a.titleId.localeCompare(b.titleId),
         ),
-    [games, view, location, query],
+    [games, location, query],
   );
-  const list = useInfiniteList(rows.length, 48, `${view}\n${location}\n${query}`);
+  const list = useInfiniteList(rows.length, 48, `${location}\n${query}`);
   const current = games.find((g) => g.titleId === selected);
   const stale = model.stale;
   const busy = (!snapshot && !error) || (!error && !!snapshot?.busy);
@@ -159,7 +120,6 @@ function Inventory({
     if (!target || consumed.current === target.request) return;
     consumed.current = target.request;
     setSection("games");
-    setView("All games");
     setLocation("");
     setQuery(target.titleId || "");
     setLookup(target);
@@ -167,10 +127,8 @@ function Inventory({
   }, [target, model.read]);
   useEffect(() => {
     if (!lookup) return;
-    const found = games.find(
-      (g) =>
-        g.onDrive &&
-        (lookup.path ? g.path === lookup.path : g.titleId === lookup.titleId),
+    const found = games.find((g) =>
+      lookup.path ? g.path === lookup.path : g.titleId === lookup.titleId,
     );
     if (found) {
       setSelected(found.titleId);
@@ -188,68 +146,18 @@ function Inventory({
   }, [games, location]);
   function reset() {
     setQuery("");
-    setView("All games");
     setLocation("");
   }
-  // The scan's confirmation, the same in every layout.
-  const scanDialog = (
-    <>
-      {scan && (
-        <Modal
-          title={t("Scan for games")}
-          close={() => !model.actionBusy && setScan(false)}
-        >
-          <h1>{t("Scan your drives?")}</h1>
-          <p>
-            {t(
-              "ShadowMount will search its configured locations for games. It may register games on the console or mount detected sources. If a game is running, the scan may wait until it is safe.",
-            )}
-          </p>
-          <div className="dialog-actions">
-            <button
-              className="primary"
-              disabled={model.working}
-              onClick={() => {
-                void model
-                  .run("scan", { confirmed: true })
-                  .then(() => setScan(false))
-                  .catch((e) => setScanError((e as Error).message));
-              }}
-            >
-              {t("Start scan")}
-            </button>
-            <button disabled={model.actionBusy} onClick={() => setScan(false)}>
-              {t("Back")}
-            </button>
-          </div>
-          {scanError && (
-            <p className="form-error" role="alert">
-              {scanError}
-            </p>
-          )}
-        </Modal>
-      )}
-    </>
-  );
   if (iface === "crossbar")
     return (
       <CrossbarLibrary
         model={model}
-        games={games}
         rows={rows}
-        views={views}
-        view={view}
-        setView={(v) => setView(v as View)}
         section={section}
         setSection={setSection}
         ready={ready}
         busy={busy}
         error={error || (snapshot?.message ? t(snapshot.message) : "")}
-        openScan={() => {
-          setScan(true);
-          setScanError("");
-        }}
-        dialogs={scanDialog}
         drives={drives}
         files={files}
         consoleBrowser={consoleBrowser}
@@ -261,9 +169,6 @@ function Inventory({
         model={model}
         games={games}
         rows={rows}
-        views={views}
-        view={view}
-        setView={(v) => setView(v as View)}
         section={section}
         setSection={setSection}
         query={query}
@@ -278,11 +183,6 @@ function Inventory({
         error={error || (snapshot?.message ? t(snapshot.message) : "")}
         lookup={lookup}
         dismissLookup={() => setLookup(null)}
-        openScan={() => {
-          setScan(true);
-          setScanError("");
-        }}
-        dialogs={scanDialog}
         drives={drives}
         files={files}
         consoleBrowser={consoleBrowser}
@@ -308,34 +208,17 @@ function Inventory({
               {t("Try again")}
             </button>
           )}
-          {section !== "files" && model.can("rescan") && (
-            <button
-              disabled={model.working}
-              onClick={() => {
-                setScan(true);
-                setScanError("");
-              }}
-            >
-              <Icon name="scan" />
-              {t("Scan for games")}
-            </button>
-          )}
         </div>
       </div>
       {section === "files" ? (
         <Files files={files} drives={drives} consoleBrowser={consoleBrowser} />
       ) : (
       <>
-      {snapshot?.scanning && (
-        <p className="library-sync" role="status">
-          {t("Looking for new games…")}
-        </p>
-      )}
       {stale && (
         <p className="library-sync" role="status">
           {ready
             ? t("Saved snapshot · Last refreshed {time}", {
-                time: checkedTime(snapshot.updatedAt),
+                time: checkedTime(snapshot!.updatedAt),
               })
             : t("Saved snapshot · Not refreshed yet")}
         </p>
@@ -346,7 +229,7 @@ function Inventory({
           {ready && (
             <p>
               {t(
-                "Showing the last successful result. Game and drive status may have changed.",
+                "Showing the last successful result. Game status may have changed.",
               )}
             </p>
           )}
@@ -358,7 +241,7 @@ function Inventory({
           <strong>{t("Looking for {title}", { title: lookup.title })}</strong>
           <p>
             {t(
-              "The completed file is not in the current Library inventory. Check that its drive is connected, then scan for games. A completed download alone does not confirm installation.",
+              "The completed file is not in the current Library inventory. Check that your game finished installing, then select Try again.",
             )}
           </p>
           <button onClick={() => setLookup(null)}>{t("Dismiss")}</button>
@@ -370,42 +253,13 @@ function Inventory({
           <h2>{busy ? t("Finding your games") : t("Connect your library")}</h2>
           <p>
             {busy
-              ? t(
-                  "Reading installed titles and drive availability from ShadowMount.",
-                )
-              : t(
-                  "Library uses ShadowMount’s local games API on your PS5. Start a version with that API enabled, then select Try again.",
-                )}
+              ? t("Reading the PKG games installed on your PS5.")
+              : t("Could not read your installed games. Select Try again.")}
           </p>
-          {!busy && (
-            <p className="fine">
-              {t(
-                "Games are not inferred from download history. An unavailable library does not mean your games are missing.",
-              )}
-            </p>
-          )}
         </div>
       ) : (
         <>
-              <StorageProgress model={model} />
               <div className="library-toolbar">
-                <div
-                  className="library-tabs"
-                  role="group"
-                  aria-label={t("Library views")}
-                >
-                  {views.map((v) => (
-                    <button
-                      key={v}
-                      aria-pressed={view === v}
-                      onClick={() => {
-                        setView(v);
-                      }}
-                    >
-                      {t(v)}
-                    </button>
-                  ))}
-                </div>
                 <div className="library-filters">
                   <label className="search-field">
                     <Icon name="search" />
@@ -440,7 +294,7 @@ function Inventory({
                     .map((g) => (
                       <button
                         key={g.titleId}
-                        className={`library-card ${!g.onDrive ? "unavailable" : ""}`}
+                        className="library-card"
                         onClick={() => setSelected(g.titleId)}
                         aria-label={t("View library details for {title}", {
                           title: g.title,
@@ -454,17 +308,7 @@ function Inventory({
                         <span className="library-card-content">
                           <span className="library-title">{g.title}</span>
                           <span className="library-status-line">
-                            {!g.onDrive
-                              ? t("Unavailable")
-                              : g.mounted
-                                ? t("Mounted")
-                                : g.installed
-                                  ? t("Installed")
-                                  : t("On drive")}{" "}
-                            ·{" "}
-                            {g.onDrive
-                              ? placeName(g.location)
-                              : t("Drive disconnected")}
+                            {placeName(g.location)}
                           </span>
                         </span>
                       </button>
@@ -479,10 +323,8 @@ function Inventory({
                   </h2>
                   <p>
                     {games.length
-                      ? t("Try a different title, status or location.")
-                      : t(
-                          "ShadowMount has not reported any installed or on-drive games yet.",
-                        )}
+                      ? t("Try a different title or location.")
+                      : t("Orbit hasn't found any installed PKG games yet.")}
                   </p>
                   {games.length > 0 && (
                     <button onClick={reset}>
@@ -510,7 +352,6 @@ function Inventory({
       )}
       </>
       )}
-      {scanDialog}
       {current && (
         <Modal
           title={t("Library game details")}
@@ -518,46 +359,18 @@ function Inventory({
           className="library-details"
         >
           <p className="library-eyebrow">
-            {platformName(current)} · {current.titleId}
+            {current.platform === "unknown" ? t("Platform unknown") : current.platform.toUpperCase()} · {current.titleId}
           </p>
           <h1>{current.title}</h1>
-          <StatusLabels game={current} />
           {stale && (
             <p className="notice">
               {t(
-                "Saved snapshot. These statuses may have changed.",
-              )}
-            </p>
-          )}
-          {current.foundByOrbit && (
-            <p className="notice">
-              {t(
-                "Orbit found this game itself because your ShadowMount version doesn’t list games installed from PKG files. For the most complete list, update ShadowMount to 1.7beta5 or newer.",
+                "Saved snapshot. This status may have changed.",
               )}
             </p>
           )}
           <GameActions game={current} model={model} />
           <dl className="library-facts">
-            <div>
-              <dt>{t("Installation")}</dt>
-              <dd>
-                {current.installed
-                  ? t("Registered on the console")
-                  : t("Not installed on the console")}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("Mount status")}</dt>
-              <dd>{current.mounted ? t("Mounted") : t("Not mounted")}</dd>
-            </div>
-            <div>
-              <dt>{t("Source")}</dt>
-              <dd>
-                {current.onDrive
-                  ? t("Available on drive")
-                  : t("Unavailable; the drive or source may be missing")}
-              </dd>
-            </div>
             <div>
               <dt>{t("Format")}</dt>
               <dd>{current.format}</dd>
@@ -567,43 +380,20 @@ function Inventory({
               <dd>{placeName(current.location)}</dd>
             </div>
             <div>
-              <dt>{t("Source path")}</dt>
+              <dt>{t("Path")}</dt>
               <dd className="library-path">
                 {current.path || t("Not reported")}
               </dd>
             </div>
-            {current.runtimePath && current.runtimePath !== current.path && (
-              <div>
-                <dt>{t("Game path")}</dt>
-                <dd className="library-path">{current.runtimePath}</dd>
-              </div>
-            )}
             <div>
-              <dt>{t("Source size")}</dt>
+              <dt>{t("Size")}</dt>
               <dd>
                 {current.sizeBytes !== null
                   ? bytes(current.sizeBytes)
-                  : current.sizeStatus === "unavailable"
-                    ? t("Unavailable")
-                    : snapshot?.measuring
-                      ? t("Measuring…")
-                      : t("Not measured")}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("Size reported by console")}</dt>
-              <dd>
-                {current.installedSizeBytes === null
-                  ? t("Not reported")
-                  : bytes(current.installedSizeBytes)}
+                  : t("Unknown")}
               </dd>
             </div>
           </dl>
-          <p className="fine">
-            {t(
-              "Installed means registered on the console. Mounted means its source is currently mounted. On drive means the source is available. These statuses do not confirm that a game will launch.",
-            )}
-          </p>
         </Modal>
       )}
     </section>

@@ -1,8 +1,7 @@
-// Crossbar's Library: views as folders, the games as a list with the focused
-// game's buttons on its row and its details beside it, then Files (the drives
-// and their folders: CrossbarFiles.tsx), the scan and game sizes. Actions,
-// confirmations and the scan are Library's own.
-import { useState, type ReactNode } from "react";
+// Crossbar's Library: the games as a list with the focused game's buttons on
+// its row and its details beside it, then Files (the drives and their
+// folders: CrossbarFiles.tsx). Actions and confirmations are Library's own.
+import { useState } from "react";
 import { bytes, type LibraryGame, type Storage } from "../types";
 import type { LibraryModel } from "../useLibrary";
 import { placeName, t, tn } from "../i18n";
@@ -14,41 +13,25 @@ import type { FilesModel } from "../useFiles";
 import type { LibrarySection } from "../Library";
 import { Glyph, type GlyphName } from "./Glyph";
 
-const statusOf = (g: LibraryGame) =>
-  !g.onDrive ? t("Unavailable") : g.mounted ? t("Mounted") : g.installed ? t("Installed") : t("On drive");
-const viewGlyph: Record<string, GlyphName> = { Installed: "check", "On drive": "drive", Unavailable: "warn" };
-
 export function CrossbarLibrary({
   model,
-  games,
   rows,
-  views,
-  view,
-  setView,
   section,
   setSection,
   ready,
   busy,
   error,
-  openScan,
-  dialogs,
   drives,
   files,
   consoleBrowser,
 }: {
   model: LibraryModel;
-  games: LibraryGame[];
   rows: LibraryGame[];
-  views: readonly string[];
-  view: string;
-  setView: (view: string) => void;
   section: LibrarySection;
   setSection: (section: LibrarySection) => void;
   ready: boolean;
   busy: boolean;
   error: string;
-  openScan: () => void;
-  dialogs: ReactNode;
   drives: Storage[];
   files: FilesModel;
   consoleBrowser: boolean;
@@ -70,15 +53,6 @@ export function CrossbarLibrary({
       </>
     ),
   });
-  const leave = () => {
-    if (view !== views[0]) {
-      setCurrent(`folder-${view}`);
-      setView(views[0]);
-      return true;
-    }
-    return false;
-  };
-  // Files works without ShadowMount, so it comes before Library's own state.
   if (section === "files")
     return (
       <CrossbarFiles
@@ -100,8 +74,8 @@ export function CrossbarLibrary({
               <h2>{busy ? t("Finding your games") : t("Connect your library")}</h2>
               <p>
                 {busy
-                  ? t("Reading installed titles and drive availability from ShadowMount.")
-                  : t("Library uses ShadowMount’s local games API on your PS5. Start a version with that API enabled, then select Try again.")}
+                  ? t("Reading the PKG games installed on your PS5.")
+                  : t("Could not read your installed games. Select Try again.")}
               </p>
               {error && <p className="warn">{error}</p>}
               {!busy && (
@@ -112,14 +86,12 @@ export function CrossbarLibrary({
             </div>
           </div>
         </div>
-        {dialogs}
       </section>
     );
   }
   const focusedGame = rows.find((g) => `game-${g.titleId}` === current) || rows[0];
   const gameRows: XbRow[] = rows.map((g) => ({
     key: `game-${g.titleId}`,
-    disabled: !g.onDrive,
     render: () => (
       <>
         <span className="xb-row-art">
@@ -131,54 +103,24 @@ export function CrossbarLibrary({
         </span>
         <span className="xb-row-text">
           <span className="xb-row-title">{g.title}</span>
-          <span className={`xb-row-sub${!g.onDrive ? " warn" : ""}`}>
-            {statusOf(g)} · {g.onDrive ? placeName(g.location) : t("Drive disconnected")}
-          </span>
+          <span className="xb-row-sub">{placeName(g.location)}</span>
         </span>
       </>
     ),
-    actions: <GameActions game={g} model={model} driveCards />,
+    actions: <GameActions game={g} model={model} />,
   }));
   const allRows: XbRow[] = [
-    ...(view === views[0]
-      ? views.slice(1).map((v) =>
-          folderRow(`folder-${v}`, t(v), tn(games.filter((g) => (v === "Installed" ? g.installed : v === "On drive" ? g.onDrive : !g.onDrive)).length, "{count} game", "{count} games"), viewGlyph[v] || "folder", () => {
-            setView(v);
-            setCurrent(undefined);
-          }),
-        )
-      : []),
     ...gameRows,
-    ...(view === views[0]
-      ? [
-          folderRow("folder-files", t("Files"), tn(drives.length, "{count} drive", "{count} drives"), "folder", () => {
-            setSection("files");
-            setCurrent(undefined);
-          }),
-          ...(model.can("rescan")
-            ? [
-                folderRow(
-                  "scan",
-                  t("Scan for games"),
-                  model.snapshot?.scanning ? t("Looking for new games…") : t("Search your drives with ShadowMount"),
-                  "scan",
-                  openScan,
-                ),
-              ]
-            : []),
-        ]
-      : []),
+    folderRow("folder-files", t("Files"), tn(drives.length, "{count} drive", "{count} drives"), "folder", () => {
+      setSection("files");
+      setCurrent(undefined);
+    }),
   ];
   return (
     <section className="xb-page xb-library">
       <div className="xb-split">
         <div className="xb-column">
-          {view !== views[0] && (
-            <p className="xb-breadcrumb">
-              {t("Library")} <span aria-hidden="true">›</span> {t(view)}
-            </p>
-          )}
-          <CrossbarList rows={allRows} current={current || (focusedGame ? `game-${focusedGame.titleId}` : undefined)} setCurrent={setCurrent} back={leave} ariaLabel={t("Library")} />
+          <CrossbarList rows={allRows} current={current || (focusedGame ? `game-${focusedGame.titleId}` : undefined)} setCurrent={setCurrent} ariaLabel={t("Library")} />
         </div>
         {focusedGame && (
           <aside className="xb-aside xb-card" aria-live="polite">
@@ -189,65 +131,26 @@ export function CrossbarLibrary({
             <h2>{focusedGame.title}</h2>
             <dl className="xb-facts">
               <div>
-                <dt>{t("Installation")}</dt>
-                <dd>{focusedGame.installed ? t("Registered on the console") : t("Not installed on the console")}</dd>
-              </div>
-              <div>
-                <dt>{t("Mount status")}</dt>
-                <dd>{focusedGame.mounted ? t("Mounted") : t("Not mounted")}</dd>
-              </div>
-              <div>
-                <dt>{t("Source")}</dt>
-                <dd>{focusedGame.onDrive ? t("Available on drive") : t("Unavailable; the drive or source may be missing")}</dd>
-              </div>
-              <div>
                 <dt>{t("Format")}</dt>
                 <dd>{focusedGame.format}</dd>
               </div>
               <div>
-                <dt>{t("Source path")}</dt>
+                <dt>{t("Location")}</dt>
+                <dd>{placeName(focusedGame.location)}</dd>
+              </div>
+              <div>
+                <dt>{t("Path")}</dt>
                 <dd className="library-path">{focusedGame.path || t("Not reported")}</dd>
               </div>
-              {focusedGame.runtimePath && focusedGame.runtimePath !== focusedGame.path && (
-                <div>
-                  <dt>{t("Game path")}</dt>
-                  <dd className="library-path">{focusedGame.runtimePath}</dd>
-                </div>
-              )}
               <div>
-                <dt>{t("Source size")}</dt>
-                <dd>
-                  {focusedGame.sizeBytes !== null
-                    ? bytes(focusedGame.sizeBytes)
-                    : focusedGame.sizeStatus === "unavailable"
-                      ? t("Unavailable")
-                      : model.snapshot?.measuring
-                        ? t("Measuring…")
-                        : t("Not measured")}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Size reported by console")}</dt>
-                <dd>{focusedGame.installedSizeBytes === null ? t("Not reported") : bytes(focusedGame.installedSizeBytes)}</dd>
+                <dt>{t("Size")}</dt>
+                <dd>{focusedGame.sizeBytes !== null ? bytes(focusedGame.sizeBytes) : t("Unknown")}</dd>
               </div>
             </dl>
-            {focusedGame.foundByOrbit && (
-              <p className="xb-card-fine">
-                {t(
-                  "Orbit found this game itself because your ShadowMount version doesn’t list games installed from PKG files. For the most complete list, update ShadowMount to 1.7beta5 or newer.",
-                )}
-              </p>
-            )}
-            <p className="xb-card-fine">
-              {t(
-                "Installed means registered on the console. Mounted means its source is currently mounted. On drive means the source is available. These statuses do not confirm that a game will launch.",
-              )}
-            </p>
             {error && <p className="xb-card-error">{error}</p>}
           </aside>
         )}
       </div>
-      {dialogs}
     </section>
   );
 }

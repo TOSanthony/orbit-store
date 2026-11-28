@@ -32,7 +32,7 @@ export const NativeAppNotice = memo(function NativeAppNotice({
         <strong>{t("Orbit now has a native PS5 app")}</strong>
         <p>
           {t(
-            "Open Orbit from your Games row. Get the FFPKG on GitHub; requires kstuff and ShadowMountPlus.",
+            "Open Orbit from your Games row. Get the FFPKG on GitHub; requires kstuff.",
           )}
         </p>
       </div>

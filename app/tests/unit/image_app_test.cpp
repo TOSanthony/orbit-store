@@ -916,7 +916,7 @@ TEST(App, BrowseSquareKeepsSearchClearAndDropdownBehaviour)
     EXPECT_FALSE(h.store.run_next_action());
 }
 
-TEST(App, LibraryMountsAGameFromItsDetails)
+TEST(App, LibraryDeletesAGameFromItsDetails)
 {
     AppHarness h;
     h.app.show_tab(orbit::tab::library);
@@ -925,15 +925,13 @@ TEST(App, LibraryMountsAGameFromItsDetails)
     h.app.library().show_game("PPSA90004", std::string(64, '4')); // Glass Orchard
     h.settle();
     ASSERT_TRUE(h.app.library().details_open());
-    h.press(Action::confirm); // Mount game
+    h.press(Action::confirm); // open the delete confirmation
+    h.press(Action::confirm); // confirm deletion
     ASSERT_TRUE(h.store.library_action().busy);
     h.store.run_next_action();
     h.settle(3);
-    EXPECT_EQ(h.store.state().library.action.action, "mount");
+    EXPECT_EQ(h.store.state().library.action.action, "delete");
     EXPECT_EQ(h.store.state().library.action.title_id, "PPSA90004");
-    h.press(Action::back);
-    h.settle();
-    EXPECT_FALSE(h.app.library().details_open());
 }
 
 // Files: a folder opens directly, its row menu offers actions, Circle goes back up,

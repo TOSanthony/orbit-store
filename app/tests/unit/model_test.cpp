@@ -74,7 +74,7 @@ TEST(Addons, InstalledBaseDoesNotSuppressDLCAndSearchFindsItsBase)
     r.addon_id="base-dlc"; r.base_game_id="base"; r.base_title="Base game"; r.addon_type="expansion";
     r.content_id="UP0001-CUSA00001_00-CAMPAIGN0000000";
     r.required_title_ids={"CUSA00001"};
-    LibraryGame installed; installed.title_id=r.title_id; installed.platform="ps4"; installed.installed=true;
+    LibraryGame installed; installed.title_id=r.title_id; installed.platform="ps4";
     EXPECT_EQ(release_state(r, {}, {installed}).kind, CollectionState::Kind::none);
     auto games=group_games({r});
     EXPECT_EQ(games.front().addon_id,"base-dlc");
@@ -83,15 +83,15 @@ TEST(Addons, InstalledBaseDoesNotSuppressDLCAndSearchFindsItsBase)
     f.addon_type="activation"; EXPECT_TRUE(browse(games,f,{}).empty());
     f.addon_type="expansion"; f.addon_base="base"; EXPECT_EQ(browse(games,f,{}).size(),1u);
     f.addon_base="another"; EXPECT_TRUE(browse(games,f,{}).empty());
-    // As the browser's AddonInfo: the base game is confirmed only from an installed or saved copy.
-    std::vector<LibraryGame> library(1);
-    library[0].title_id="CUSA00001";
+    // As the browser's AddonInfo: the base game is confirmed only from an installed copy.
+    std::vector<LibraryGame> library;
     const auto notice=addon_requirements(r, library);
     EXPECT_NE(notice.find("CUSA00001"),std::string::npos);
     EXPECT_NE(notice.find("Unknown"),std::string::npos);
     EXPECT_NE(notice.find("could not be confirmed"),std::string::npos);
     EXPECT_NE(notice.find("You can still download this add-on."),std::string::npos);
-    library[0].on_drive=true;
+    library.push_back(LibraryGame{});
+    library[0].title_id="CUSA00001";
     EXPECT_NE(addon_requirements(r, library).find("A matching base-game title ID was found."),std::string::npos);
     library[0].title_id="CUSA00002";
     EXPECT_NE(addon_requirements(r, library).find("could not be confirmed"),std::string::npos);
@@ -178,7 +178,7 @@ TEST(Model, Ps4EditionsFilterAndMatchOnlyTheirOwnPlatform)
     EXPECT_TRUE(browse(games, filters, {}).empty());
     LibraryGame copy;
     copy.platform = "ps4"; copy.title_id = "CUSA12345"; copy.format = "PKG";
-    copy.path = "/data/homebrew/CUSA12345.pkg"; copy.on_drive = true; copy.size = 123;
+    copy.path = "/data/homebrew/CUSA12345.pkg"; copy.size = 123;
     EXPECT_EQ(release_state(releases[1], {}, {copy}).kind, CollectionState::Kind::library);
     copy.platform = "ps5";
     EXPECT_EQ(release_state(releases[1], {}, {copy}).kind, CollectionState::Kind::none);
@@ -396,7 +396,6 @@ TEST(Model, CollectionStatesFollowTheBrowsersRules)
     LibraryGame copy;
     copy.title_id = "PPSA00009";
     copy.platform = "ps5";
-    copy.on_drive = true;
     copy.format = "FFPFSC";
     copy.path = "/mnt/usb0/homebrew/r.ffpfsc";
     copy.location = "USB 1";
@@ -460,28 +459,18 @@ TEST(Model, FilesParse)
 TEST(Model, LibraryAndFavouritesParse)
 {
     json::Value value;
-    ASSERT_TRUE(json::parse(R"({"status":"ready","provider":"ShadowMount","busy":false,
-        "games":[{"titleId":"PPSA00009","title":"Game","platform":"ps5","format":"FFPFSC",
-        "path":"/mnt/usb0/g.ffpfsc","sourceKey":"k","location":"USB 1","installed":true,
-        "mounted":false,"onDrive":true,"managed":true,"canManageSource":true,
-        "installedSizeBytes":null,"sizeBytes":1000,"sizeStatus":"ready"},{"title":"no id"},
+    ASSERT_TRUE(json::parse(R"({"status":"ready","busy":false,
+        "games":[{"titleId":"PPSA00009","title":"Game","platform":"ps5","format":"PKG",
+        "path":"/mnt/usb0/g.pkg","sourceKey":"k","location":"USB 1","sizeBytes":1000},
+        {"title":"no id"},
         {"titleId":"CUSA00010","title":"Found","platform":"ps4","format":"PKG","path":"/user/app/CUSA00010/app.pkg",
-        "sourceKey":"f","location":"Console storage","installed":true,"mounted":false,"onDrive":true,
-        "managed":false,"canManageSource":false,"installedSizeBytes":null,"sizeBytes":5,"sizeStatus":"ready",
-        "foundByOrbit":true}],
-        "capabilities":["list_games","mount_game"],
-        "action":{"id":"x","action":"mount","titleId":"PPSA00009","state":"running","message":"Mounting"},
-        "storageJob":null})",
+        "sourceKey":"f","location":"Console storage","sizeBytes":5}],
+        "action":{"id":"x","action":"delete","titleId":"PPSA00009","state":"running","message":"Deleting"}})",
                             &value));
     const LibrarySnapshot library = parse_library(value);
     EXPECT_TRUE(library.ready());
     ASSERT_EQ(library.games.size(), 2u);
-    EXPECT_FALSE(library.games[0].found_by_orbit);
-    EXPECT_TRUE(library.games[1].found_by_orbit);
-    EXPECT_EQ(library.games[0].installed_size, -1.0);
     EXPECT_EQ(library.games[0].size, 1000.0);
-    EXPECT_TRUE(library.can("mount_game"));
-    EXPECT_FALSE(library.can("move_game_source"));
     EXPECT_TRUE(library.working());
     EXPECT_NE(library.game("PPSA00009", "k"), nullptr);
     EXPECT_EQ(library.game("PPSA00009", "other"), nullptr);
@@ -732,12 +721,11 @@ namespace orbit {
 TEST(Model, DownloadInstallationProgressIsIndependentOfCompletion)
 {
     json::Value value;
-    ASSERT_TRUE(json::parse(R"([{"id":"package-job","status":"complete","installation":{"available":true,"state":"ready","shadowMount":"requested","shadowMountMessage":"Waiting for registration","packages":[{"id":"pkg-id","filename":"folder/game.pkg","platform":"ps4","state":"installing","received":1024,"total":4096,"message":"Installing"}]}}])", &value));
+    ASSERT_TRUE(json::parse(R"([{"id":"package-job","status":"complete","installation":{"available":true,"state":"ready","packages":[{"id":"pkg-id","filename":"folder/game.pkg","platform":"ps4","state":"installing","received":1024,"total":4096,"message":"Installing"}]}}])", &value));
     const auto jobs = parse_jobs(value);
     ASSERT_EQ(jobs.size(), 1u);
     EXPECT_EQ(jobs[0].status, "complete");
     EXPECT_TRUE(jobs[0].installation_available);
-    EXPECT_EQ(jobs[0].shadowmount_state, "requested");
     ASSERT_EQ(jobs[0].packages.size(), 1u);
     EXPECT_EQ(jobs[0].packages[0].filename, "folder/game.pkg");
     EXPECT_EQ(jobs[0].packages[0].state, "installing");
@@ -831,16 +819,12 @@ TEST(Model, HideInstalledLeavesOutGamesInLibrary)
     LibraryGame copy;
     copy.title_id = "PPSA00001";
     copy.platform = "ps5";
-    copy.on_drive = true;
     BrowseFilters filters;
     filters.sort = Sort::title;
     EXPECT_EQ(browse(games, filters, {}, {copy}), (std::vector<int>{0, 1}));
     filters.hide_installed = true;
     EXPECT_TRUE(filters.narrowed());
     EXPECT_EQ(browse(games, filters, {}, {copy}), (std::vector<int>{1}));
-    copy.on_drive = false;
-    EXPECT_EQ(browse(games, filters, {}, {copy}), (std::vector<int>{0, 1})); // neither installed nor on a drive
-    copy.installed = true;
     copy.platform = "ps4";
     EXPECT_FALSE(in_library(games[0], {copy}));
     games[0].releases[0].addon_id = "dlc";

@@ -474,10 +474,9 @@ std::vector<Scenario> scenarios()
         {run(1.5f, [](orbit::App &app) { app.show_tab(orbit::tab::library); }),
          pause(1.2f, "xb-library"), move(Direction::down), move(Direction::down), move(Direction::down),
          move(Direction::down), move(Direction::down), pause(0.8f, "xb-library-games"), tap(Action::confirm),
-         pause(0.8f, "xb-library-game"), move(Direction::down), tap(Action::confirm), pause(1.0f, "xb-library-copy"),
-         tap(Action::back), tap(Action::back), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), move(Direction::down), pause(0.8f, "xb-library-end"), tap(Action::confirm),
-         pause(0.8f, "xb-library-scan"), tap(Action::back), move(Direction::up), tap(Action::confirm),
-         pause(1.2f, "xb-library-storage"), tap(Action::confirm), pause(0.8f, "xb-library-drive")}});
+         pause(0.8f, "xb-library-game"), tap(Action::back), move(Direction::down), move(Direction::down),
+         move(Direction::down), move(Direction::down), pause(0.8f, "xb-library-end"), tap(Action::confirm),
+         pause(0.8f, "xb-library-files")}});
     list.push_back({"xb-download-recovery", Mode::normal, false,
         {run(1.5f, [](orbit::App &app) { app.open_settings(); }),
          tap(Action::confirm), tap(Action::back), move(Direction::down), tap(Action::confirm),
@@ -551,10 +550,9 @@ std::vector<Scenario> scenarios()
          move(Direction::down), tap(Action::page_next), pause(0.8f, "cn-downloads-cancelled")}});
     list.push_back({"cn-library", Mode::normal, false,
         {run(1.5f, [](orbit::App &app) { app.show_tab(orbit::tab::library); }),
-         pause(1.2f, "cn-library"), tap(Action::west), pause(0.6f, "cn-library-game"), move(Direction::right),
-         tap(Action::confirm), pause(0.8f, "cn-library-copy"), tap(Action::back), tap(Action::back), tap(Action::menu),
-         pause(0.6f, "cn-library-search"), tap(Action::back), tap(Action::page_next), tap(Action::page_next),
-         tap(Action::page_next), tap(Action::page_next), pause(1.2f, "cn-library-storage")}});
+         pause(1.2f, "cn-library"), tap(Action::west), pause(0.6f, "cn-library-game"), tap(Action::back),
+         tap(Action::menu), pause(0.6f, "cn-library-search"), tap(Action::back), tap(Action::page_next),
+         tap(Action::page_next), pause(1.2f, "cn-library-files")}});
     list.push_back({"cn-settings", Mode::normal, false,
         {run(1.5f, [](orbit::App &app) { app.open_settings(); }),
          pause(1.0f, "cn-settings"), tap(Action::confirm), pause(0.6f, "cn-settings-sources"), tap(Action::back),
@@ -624,8 +622,8 @@ std::vector<Scenario> scenarios()
          pause(0.8f, "pn-library-game"), move(Direction::down), move(Direction::down), move(Direction::right), tap(Action::confirm),
          pause(0.8f, "pn-library-details"), tap(Action::back), move(Direction::left), move(Direction::left),
          move(Direction::left), move(Direction::left), tap(Action::menu), move(Direction::down), tap(Action::confirm),
-         pause(1.0f, "pn-library-copy"), tap(Action::back),
-         move(Direction::right), move(Direction::right), move(Direction::up), move(Direction::up), pause(1.2f, "pn-library-storage")}});
+         pause(1.0f, "pn-library-delete-confirm"), tap(Action::back),
+         move(Direction::right), move(Direction::right), pause(1.2f, "pn-library-files")}});
     list.push_back({"pn-settings", Mode::normal, false,
         {run(1.5f, [](orbit::App &app) { app.open_settings(); }),
          pause(1.0f, "pn-settings"), tap(Action::confirm), pause(0.6f, "pn-settings-sources"), tap(Action::back),
@@ -790,9 +788,8 @@ std::vector<Scenario> scenarios()
           pause(1.2f, "library"), move(Direction::down), move(Direction::down),
           move(Direction::left), move(Direction::left), move(Direction::left),
           pause(0.8f, "library-grid"), tap(Action::confirm), pause(0.8f, "library-details"),
-          move(Direction::right), tap(Action::confirm), pause(1.2f, "library-copy"),
-          tap(Action::back), tap(Action::back), move(Direction::up), move(Direction::up),
-          tap(Action::confirm), pause(1.2f, "library-storage")}});
+          tap(Action::confirm), pause(1.2f, "library-delete-confirm"),
+          tap(Action::back), tap(Action::back)}});
     // Library → Files in each look (ORBIT_INTERFACE picks it; Cinema draws Store's):
     // the way in, the drives, a drive's top, a folder, an entry's actions, the
     // clipboard, Rename and Delete, then Unpack here with its activity dialog, hidden.

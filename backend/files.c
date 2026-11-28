@@ -7,7 +7,7 @@
  * and measuring run one at a time on their own thread. Copies are written in
  * a private staging folder and appear only when complete, and nothing is ever
  * replaced. What a download, a transfer from a computer, the installer,
- * ShadowMount or Orbit itself is using is locked. Saving a file to a phone or
+ * an installed game or Orbit itself is using is locked. Saving a file to a phone or
  * computer uses a short-lived link: a browser's download can't send the
  * pairing token. */
 #include "files.h"
@@ -162,18 +162,7 @@ static const char *extension(const char *name) {
 static const char *file_type(const char *name) {
     const char *e = extension(name);
     if (!strcasecmp(e, ".pkg") || !strcasecmp(e, ".fpkg")) return "package";
-    /* The images ShadowMount mounts, as the installer's check knows them (packages.c). */
-    if (!strcasecmp(e, ".exfat") || !strcasecmp(e, ".ffpkg") || !strcasecmp(e, ".ffpfsc")) return "image";
     return "file";
-}
-/* A folder ShadowMount can run: it has eboot.bin or sce_sys/param.json. */
-static bool game_folder(int dir, const char *name) {
-    char probe[300];
-    struct stat st;
-    snprintf(probe, sizeof probe, "%s/eboot.bin", name);
-    if (!fstatat(dir, probe, &st, AT_SYMLINK_NOFOLLOW) && S_ISREG(st.st_mode)) return true;
-    snprintf(probe, sizeof probe, "%s/sce_sys/param.json", name);
-    return !fstatat(dir, probe, &st, AT_SYMLINK_NOFOLLOW) && S_ISREG(st.st_mode);
 }
 static bool exists(int dir, const char *name) {
     struct stat st;
@@ -229,8 +218,8 @@ static void guards_free(Guards *g) {
     for (size_t i = 0; i < g->count; i++) free(g->items[i].path);
     free(g->items);
 }
-/* Orbit's own folder, unfinished downloads, games ShadowMount has installed or
- * mounted, and the running operation's source and destination. */
+/* Orbit's own folder, unfinished downloads, installed games Bibliothèque lists,
+ * and the running operation's source and destination. */
 static Guards guards_collect(void) {
     Guards g = {0};
     char path[1200];
@@ -262,11 +251,8 @@ static Guards guards_collect(void) {
     }
     pthread_mutex_unlock(&orbit.mutex);
     cJSON *library = library_snapshot(false), *game;
-    cJSON_ArrayForEach(game, cJSON_GetObjectItemCaseSensitive(library, "games")) {
-        if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(game, "installed")) &&
-            !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(game, "mounted"))) continue;
+    cJSON_ArrayForEach(game, cJSON_GetObjectItemCaseSensitive(library, "games"))
         guard(&g, json_text(game, "path"), "game");
-    }
     cJSON_Delete(library);
     return g;
 }
@@ -292,7 +278,7 @@ static const char *locked(const Guards *g, const char *path) {
 static const char *locked_text(const char *reason) {
     return !strcmp(reason, "orbit")      ? "Orbit keeps its own settings and downloads list here."
            : !strcmp(reason, "download") ? "A download or transfer is using this."
-           : !strcmp(reason, "game")     ? "ShadowMount is using this game. Unmount or uninstall it first."
+           : !strcmp(reason, "game")     ? "This game is installed. Uninstall it first."
            : !strcmp(reason, "install")  ? "The PS5 is installing from this."
                                          : "Another file operation is using this.";
 }
@@ -349,7 +335,7 @@ cJSON *files_list(const cJSON *input, int *code, char *error, size_t cap) {
         cJSON *item = cJSON_CreateObject();
         cJSON_AddStringToObject(item, "name", name);
         cJSON_AddBoolToObject(item, "folder", folder);
-        cJSON_AddStringToObject(item, "type", folder ? (game_folder(dirfd(d), name) ? "game" : "folder") : file_type(name));
+        cJSON_AddStringToObject(item, "type", folder ? "folder" : file_type(name));
         if (folder) cJSON_AddNullToObject(item, "sizeBytes");
         else cJSON_AddNumberToObject(item, "sizeBytes", (double)st.st_size);
         cJSON_AddNumberToObject(item, "modifiedAt", (double)st.st_mtime);
@@ -855,9 +841,9 @@ static int run_measure(char *error, size_t cap) {
     }
     return rc;
 }
-/* Hands the entry to the installer's receipts and follows them: packages
- * install, an image or game folder goes to ShadowMount. It can't be stopped
- * once the PS5 has it, so it isn't cancelled; Orbit stopping leaves it running. */
+/* Hands the entry to the installer's receipts and follows them. It can't be
+ * stopped once the PS5 has it, so it isn't cancelled; Orbit stopping leaves
+ * it running. */
 static int run_install(char *error, size_t cap) {
     char parent[PATH_LIMIT];
     const char *leaf;
@@ -874,7 +860,7 @@ static int run_install(char *error, size_t cap) {
         struct timespec wait = {.tv_sec = 0, .tv_nsec = 250000000};
         nanosleep(&wait, NULL);
         cJSON *r = packages_for_download(op.origin), *p;
-        const char *state = json_text(r, "state"), *scan = json_text(r, "shadowMount");
+        const char *state = json_text(r, "state");
         if (!cJSON_IsObject(r) || !strcmp(state, "error")) {
             copy_text(error, cap, *json_text(r, "message") ? json_text(r, "message") : "The installer couldn't check these files.");
             cJSON_Delete(r);
@@ -886,7 +872,7 @@ static int run_install(char *error, size_t cap) {
         }
         int64_t received = 0, total = 0;
         int packages = 0;
-        bool busy = !strcmp(scan, "pending") || !strcmp(scan, "requested");
+        bool busy = false;
         const char *failed = NULL;
         cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(r, "packages")) {
             const char *s = json_text(p, "state");
@@ -908,12 +894,8 @@ static int run_install(char *error, size_t cap) {
         if (failed) {
             copy_text(error, cap, *failed ? failed : "The package couldn't be installed.");
             rc = -1;
-        } else if (!strcmp(scan, "unavailable") || !strcmp(scan, "unconfirmed")) {
-            copy_text(error, cap, *json_text(r, "shadowMountMessage") ? json_text(r, "shadowMountMessage")
-                                                                      : "ShadowMount couldn't add this game.");
-            rc = -1;
-        } else if (!packages && strcmp(scan, "registered")) {
-            copy_text(error, cap, "No package, game image or game folder was found.");
+        } else if (!packages) {
+            copy_text(error, cap, "No PKG file was found.");
             rc = -1;
         }
         cJSON_Delete(r);
@@ -921,19 +903,6 @@ static int run_install(char *error, size_t cap) {
     }
     copy_text(error, cap, "Orbit stopped while following the installation. Check the PS5 home screen.");
     return -1;
-}
-/* A drive-relative folder ShadowMount scans: homebrew, or inside it. */
-static bool in_homebrew(const char *folder) {
-    return !strncmp(folder, "homebrew", 8) && (!folder[8] || folder[8] == '/');
-}
-/* After a copy or move: did a game land where a scan finds it? */
-static bool game_added(void) {
-    if (!in_homebrew(op.to_path)) return false;
-    if (!strcmp(file_type(op.name), "image")) return true;
-    int dir = open_place(&op.to, op.to_path);
-    bool game = dir >= 0 && game_folder(dir, op.name);
-    if (dir >= 0) close(dir);
-    return game;
 }
 static void *run(void *unused) {
     (void)unused;
@@ -943,8 +912,6 @@ static void *run(void *unused) {
     else if (!strcmp(op.action, "delete")) rc = run_delete(error, sizeof error);
     else if (!strcmp(op.action, "measure")) rc = run_measure(error, sizeof error);
     else if (!strcmp(op.action, "install")) rc = run_install(error, sizeof error);
-    if (!rc && strcmp(op.action, "delete") && strcmp(op.action, "measure") && strcmp(op.action, "install") && game_added())
-        library_auto_scan();
     pthread_mutex_lock(&lock);
     copy_text(op.state, sizeof op.state, !rc ? "complete" : rc == 1 ? "cancelled" : "failed");
     copy_text(op.error, sizeof op.error, rc == -1 ? error : "");
@@ -1004,7 +971,6 @@ static int start(const cJSON *input, const char *action, char *error, size_t cap
     int code = entry_open(input, &e, error, cap);
     if (code) return code;
     bool folder = S_ISDIR(e.st.st_mode);
-    bool game = folder && game_folder(e.dir, e.leaf);
     close(e.dir);
     if (strcmp(action, "measure") && receiving()) {
         copy_text(error, cap, "A transfer from your computer is writing to this PS5. Wait for it to finish.");
@@ -1054,8 +1020,8 @@ static int start(const cJSON *input, const char *action, char *error, size_t cap
             return 409;
         }
     }
-    if (!strcmp(action, "install") && (folder ? !game : strcmp(file_type(e.leaf), "package") && strcmp(file_type(e.leaf), "image"))) {
-        copy_text(error, cap, "Choose a PKG file, game image or game folder.");
+    if (!strcmp(action, "install") && (folder || strcmp(file_type(e.leaf), "package"))) {
+        copy_text(error, cap, "Choose a PKG file to install.");
         return 400;
     }
     if (!strcmp(action, "measure") && !folder) {

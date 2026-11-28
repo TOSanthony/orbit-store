@@ -97,7 +97,7 @@ std::string locked_text(const std::string &locked)
     if (locked == "download")
         return tr("A download or transfer is using this.");
     if (locked == "game")
-        return tr("ShadowMount is using this game. Unmount or uninstall it first.");
+        return tr("This game is installed. Uninstall it first.");
     if (locked == "install")
         return tr("The PS5 is installing from this.");
     if (locked == "busy")
@@ -1448,8 +1448,6 @@ std::vector<LibraryScreen::XbEntry> LibraryScreen::files_crossbar_entries() cons
         out.push_back({'a', 0});
     if (files_drive_.empty())
     {
-        if (state.library.has_storage_job && state.library.storage_job.id > 0)
-            out.push_back({'j', 0});
         for (int d = 0; d < static_cast<int>(state.drives.size()); ++d)
             out.push_back({'f', d});
         if (state.drives.empty())
@@ -1850,7 +1848,6 @@ void LibraryScreen::draw_files_crossbar(Frame &frame, const xb::Row &row) const
 void LibraryScreen::files_drive_groups(pano::Page &page, bool tools) const
 {
     const Snapshot &state = ctx_.store.state();
-    const LibrarySnapshot &library = state.library;
     pano::Group drives;
     drives.title = pano::lower(tr("Files"));
     drives.pattern = pano::Pattern::wide;
@@ -1893,27 +1890,7 @@ void LibraryScreen::files_drive_groups(pano::Page &page, bool tools) const
         tile.bar = d.total_bytes > 0.0 ? static_cast<float>(std::clamp((d.total_bytes - d.free_bytes) / d.total_bytes, 0.0, 1.0)) : 0.0f;
     };
     page.groups.push_back(std::move(drives));
-    if (!tools || !state.have_library || !library.ready())
-        return;
-
-    pano::Group storage;
-    storage.title = pano::lower(tr("Storage"));
-    storage.pattern = pano::Pattern::small;
-    // The scan, for games Orbit didn't add itself; sizes are measured on their own.
-    if (!library.can("rescan"))
-        return;
-    storage.size = 1;
-    storage.fill = [this](int, pano::Tile &tile)
-    {
-        const LibrarySnapshot &lib = ctx_.store.state().library;
-        tile.has_icon = true;
-        tile.key = "scan";
-        tile.icon = icons::Icon::scan;
-        tile.label = tr("Scan for games");
-        tile.off = lib.working();
-    };
-    page.groups.push_back(std::move(storage));
-
+    (void)tools;
 }
 
 pano::Page LibraryScreen::files_panorama_page() const

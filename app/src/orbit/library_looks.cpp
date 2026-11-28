@@ -1,7 +1,6 @@
-// Orbit Store TV app - Library in Crossbar: the storage operation and any
-// notice first, then search, location and the status views as folders, the
-// games, Files and the scan. A game opens like a folder: its actions are
-// rows and its details sit on the right. Confirmations are bands. Files'
+// Orbit Store TV app - Library in Crossbar: any notice first, then search,
+// location, the games, Files. A game opens like a folder: Delete is its only
+// row, and its details sit on the right. Confirmations are bands. Files'
 // own rows are in files.cpp.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -18,20 +17,6 @@ namespace orbit
 
 namespace
 {
-
-constexpr const char *kViewNames[] = {/* i18n */ "All games", /* i18n */ "Installed", /* i18n */ "On drive",
-                                      /* i18n */ "Unavailable"};
-constexpr icons::Icon kViewIcons[] = {icons::Icon::books, icons::Icon::check, icons::Icon::drive, icons::Icon::warn};
-
-bool in_view(const LibraryGame &game, int view)
-{
-    return view == 1 ? game.installed : view == 2 ? game.on_drive : view == 3 ? !game.on_drive : true;
-}
-
-std::string status_of(const LibraryGame &game)
-{
-    return !game.on_drive ? tr("Unavailable") : game.mounted ? tr("Mounted") : game.installed ? tr("Installed") : tr("On drive");
-}
 
 // The catalogue game with this title ID, for its cover.
 // The picture of an installed game: Orbit gives the console's own icon, else the best catalogue row
@@ -57,15 +42,6 @@ std::string game_key(const LibraryGame &game)
     return "g:" + game.title_id + "|" + game.source_key;
 }
 
-// Under Mount game: mounted and where, or whether the source is there and installed.
-std::string status_of_line(const LibraryGame &game)
-{
-    if (game.mounted)
-        return std::string(tr("Mounted")) + " \xC2\xB7 " + i18n::place(game.location);
-    return std::string(game.on_drive ? tr("Available on drive") : tr("Unavailable")) + " \xC2\xB7 " +
-           (game.installed ? tr("Registered on the console") : tr("Not installed on the console"));
-}
-
 std::string last_refreshed(const LibrarySnapshot &library)
 {
     return library.updated_at > 0.0 ? tr("Saved snapshot \xC2\xB7 Last refreshed {time}",
@@ -82,53 +58,30 @@ std::vector<LibraryScreen::XbEntry> LibraryScreen::crossbar_entries() const
     std::vector<XbEntry> out;
     if (!selected_.empty())
     {
-        // A game: mount or unmount, copy, move, delete; or details only.
+        // A game: just delete.
         const LibraryGame *game = selected_game();
         if (game == nullptr)
             return {{'x', 0}};
-        const bool transfer = game->managed && game->can_manage_source && game->on_drive;
-        if (game->managed && library.can(game->mounted ? "unmount_game" : "mount_game"))
-            out.push_back({'M', 0});
-        if (transfer && library.can("copy_game_source") && library.can("storage_job_status"))
-            out.push_back({'C', 0});
-        if (transfer && library.can("move_game_source") && library.can("storage_job_status"))
-            out.push_back({'V', 0});
-        if (transfer)
-            out.push_back({'X', 0}); // delete the game: uninstall it and remove its image or dump
-        if (out.empty())
-            out.push_back({'D', 0});
+        out.push_back({'X', 0});
         return out;
     }
     if (section_ == 1)
         return files_crossbar_entries();
-    // Files works without ShadowMount: it stays under Connect your library.
     if (!state.have_library || !library.ready())
         return {{'L', 0}, {'S', 0}};
-    if (library.has_storage_job && library.storage_job.id > 0)
-        out.push_back({'j', 0});
     if (library.stale)
         out.push_back({'s', 0});
     if (!state.library_error.empty() || !library.message.empty())
         out.push_back({'m', 0});
-    if (view_ == 0)
-    {
-        out.push_back({'q', 0});
-        out.push_back({'l', 0});
-        for (int v = 1; v < 4; ++v)
-            out.push_back({'v', v});
-    }
+    out.push_back({'q', 0});
+    out.push_back({'l', 0});
     for (int i = 0; i < static_cast<int>(rows_.size()); ++i)
         out.push_back({'g', i});
     if (rows_.empty())
         out.push_back({library.games.empty() ? 'n' : 'e', 0});
-    if (view_ == 0)
-    {
-        // Game updates, as the Library's button is in the Store look.
-        out.push_back({'U', 0});
-        out.push_back({'S', 0});
-        if (library.can("rescan"))
-            out.push_back({'c', 0});
-    }
+    // Game updates, as the Library's button is in the Store look.
+    out.push_back({'U', 0});
+    out.push_back({'S', 0});
     return out;
 }
 
@@ -143,7 +96,7 @@ xb::List LibraryScreen::crossbar_list() const
         const LibrarySnapshot &library = state.library;
         const XbEntry entry = entries[static_cast<std::size_t>(i)];
         row.has_icon = true;
-        if (section_ == 1 && selected_.empty() && entry.kind != 'j')
+        if (section_ == 1 && selected_.empty())
         {
             fill_files_row(entry, row);
             return;
@@ -157,48 +110,13 @@ xb::List LibraryScreen::crossbar_list() const
             row.key = "connect";
             row.icon = icons::Icon::books;
             row.title = busy ? tr("Finding your games") : tr("Connect your library");
-            row.sub = busy ? tr("Reading installed titles and drive availability from ShadowMount.")
-                           : tr("Library uses ShadowMount\xE2\x80\x99s local games API on your PS5. "
-                                "Start a version with that API enabled, then select Try again.");
+            row.sub = busy ? tr("Reading the PKG games installed on your PS5.")
+                           : tr("Could not read your installed games. Select Try again.");
             if (!busy)
             {
-                row.text = tr("Games are not inferred from download history. An unavailable library "
-                              "does not mean your games are missing.");
                 if (!state.library_error.empty())
                     row.detail = tr(std::string_view(state.library_error));
                 row.hint = tr("Try again");
-            }
-            break;
-        }
-        case 'j':
-        {
-            // The copy or move under way, pinned at the top.
-            const StorageJob &job = library.storage_job;
-            std::string title = job.title_id;
-            for (const LibraryGame &g : library.games)
-                if (g.title_id == job.title_id)
-                    title = g.title;
-            row.key = "job";
-            row.primary = true;
-            row.icon = job.operation == "move" ? icons::Icon::move : icons::Icon::copy;
-            row.title = job.operation == "move" ? tr("Move {title}", {{"title", title}}) : tr("Copy {title}", {{"title", title}});
-            if (!job.destination.empty())
-                row.sub = tr("To {path}", {{"path", job.destination}});
-            const float progress = job.state == "completed" ? 1.0f
-                                   : job.total > 0.0       ? static_cast<float>(std::min(1.0, job.processed / job.total))
-                                                           : 0.0f;
-            row.bar = progress;
-            row.detail = (job.total > 0.0 ? tr("{done} of {total}", {{"done", format_bytes(job.processed)},
-                                                                      {"total", format_bytes(job.total)}}) +
-                                                " \xC2\xB7 "
-                                          : std::string()) +
-                         i18n::percent(progress * 100.0);
-            if (job.cancel_requested)
-                row.detail += " \xC2\xB7 " + std::string(tr("Cancelling\xE2\x80\xA6"));
-            if (!job.error.empty())
-            {
-                row.text = tr(std::string_view(job.error));
-                row.warn = true;
             }
             break;
         }
@@ -206,7 +124,7 @@ xb::List LibraryScreen::crossbar_list() const
             row.key = "stale";
             row.icon = icons::Icon::history;
             row.title = last_refreshed(library);
-            row.sub = tr("Showing the last successful result. Game and drive status may have changed.");
+            row.sub = tr("Showing the last successful result. Game status may have changed.");
             row.warn = true;
             break;
         case 'm':
@@ -228,17 +146,6 @@ xb::List LibraryScreen::crossbar_list() const
             row.title = tr("Location");
             row.value = location_.empty() ? std::string(tr("All locations")) : i18n::place(location_);
             break;
-        case 'v':
-        {
-            row.key = "v:" + std::to_string(entry.index);
-            row.icon = kViewIcons[entry.index];
-            row.folder = true;
-            row.title = tr(kViewNames[entry.index]);
-            const long count = std::count_if(library.games.begin(), library.games.end(),
-                                             [&](const LibraryGame &g) { return in_view(g, entry.index); });
-            row.sub = trn(count, "{count} game", "{count} games");
-            break;
-        }
         case 'g':
         {
             const LibraryGame &game = library.games[static_cast<std::size_t>(rows_[static_cast<std::size_t>(entry.index)])];
@@ -249,22 +156,21 @@ xb::List LibraryScreen::crossbar_list() const
             row.title = game.title;
             if (game.platform == "ps5" || game.platform == "ps4")
                 row.tag = game.platform == "ps5" ? "PS5" : "PS4";
-            row.sub = status_of(game) + " \xC2\xB7 " + (game.on_drive ? i18n::place(game.location) : std::string(tr("Drive disconnected")));
-            row.warn = !game.on_drive;
+            row.sub = i18n::place(game.location);
             break;
         }
         case 'e':
             row.key = "empty";
             row.icon = icons::Icon::search;
             row.title = tr("No matching games");
-            row.sub = tr("Try a different title, status or location.");
+            row.sub = tr("Try a different title or location.");
             row.hint = tr("Reset library filters");
             break;
         case 'n':
             row.key = "none";
             row.icon = icons::Icon::books;
             row.title = tr("No games reported yet");
-            row.sub = tr("ShadowMount has not reported any installed or on-drive games yet.");
+            row.sub = tr("Orbit hasn't found any installed PKG games yet.");
             break;
         case 'S':
         {
@@ -296,13 +202,6 @@ xb::List LibraryScreen::crossbar_list() const
             row.sub = tr("DLC on your NAS that your installed games do not have yet");
             row.folder = true;
             break;
-        case 'c':
-            row.key = "scan";
-            row.icon = icons::Icon::scan;
-            row.title = tr("Scan for games");
-            row.sub = library.scanning ? tr("Looking for new games\xE2\x80\xA6") : tr("Search your drives with ShadowMount");
-            row.off = library.working();
-            break;
         case 'x':
             row.key = "gone";
             row.icon = icons::Icon::warn;
@@ -310,47 +209,18 @@ xb::List LibraryScreen::crossbar_list() const
             row.sub = tr("Go back to see the current list.");
             row.warn = true;
             break;
-        case 'D':
-            row.key = "details";
-            row.icon = icons::Icon::info;
-            row.title = tr("Details");
-            row.sub = tr("This item supports viewing details only. ShadowMount does not manage "
-                         "its source.");
-            break;
         default:
         {
-            // A game's actions: mount or unmount first, then copy and move.
+            // A game's only action: delete.
             const LibraryGame *game = selected_game();
-            const bool blocked = library.working() || ctx_.store.library_action().busy || library.stale || game == nullptr ||
-                                 !game->on_drive;
-            if (entry.kind == 'M')
-            {
-                row.key = "mount";
-                row.primary = true;
-                row.icon = game != nullptr && game->mounted ? icons::Icon::eject : icons::Icon::play;
-                row.title = game != nullptr && game->mounted ? tr("Unmount game") : tr("Mount game");
-                if (game != nullptr)
-                    row.sub = std::string(game->mounted ? tr("Mounted") : tr("Not mounted")) + " \xC2\xB7 " +
-                              (game->on_drive ? tr("Available on drive") : tr("Unavailable; the drive or source may be missing"));
-                row.off = blocked;
-            }
-            else if (entry.kind == 'X')
+            const bool blocked = library.working() || ctx_.store.library_action().busy || library.stale || game == nullptr;
+            if (entry.kind == 'X')
             {
                 row.key = "delete";
                 row.icon = icons::Icon::trash;
                 row.title = tr("Delete game");
-                row.off = blocked || (game != nullptr && game->mounted);
-                row.sub = game != nullptr && game->mounted ? tr("Unmount this game before deleting it.")
-                                                           : tr("Uninstall it and remove its files from the drive.");
-            }
-            else
-            {
-                row.key = entry.kind == 'C' ? "copy" : "move";
-                row.icon = entry.kind == 'C' ? icons::Icon::copy : icons::Icon::move;
-                row.title = entry.kind == 'C' ? tr("Copy to drive") : tr("Move to drive");
-                row.off = blocked || (game != nullptr && game->mounted);
-                if (game != nullptr && game->mounted)
-                    row.sub = tr("Unmount this game before copying or moving its source.");
+                row.off = blocked;
+                row.sub = tr("Uninstall it and remove its files from the drive.");
             }
             break;
         }
@@ -361,67 +231,13 @@ xb::List LibraryScreen::crossbar_list() const
 
 xb::Band LibraryScreen::crossbar_band() const
 {
-    // The scan, or a game's unmount, copy or move, as Store's dialogs ask them.
-    const Snapshot &state = ctx_.store.state();
+    // A game's delete, as Store's dialogs ask it.
     xb::Band band;
-    if (scan_open_)
+    if (const LibraryGame *game = selected_game(); game != nullptr && mode_ != 0)
     {
-        band.title = tr("Scan your drives?");
-        band.body = tr("ShadowMount will search its configured locations for games. It may "
-                       "register games on the console or mount detected sources. If a game is "
-                       "running, the scan may wait until it is safe.");
-        band.buttons = {tr("Start scan"), tr("Back")};
-    }
-    else if (const LibraryGame *game = selected_game(); game != nullptr && mode_ != 0)
-    {
-        if (mode_ == 1)
-        {
-            band.title = tr("Unmount this game?");
-            band.body = tr("Close the game on your PS5 before unmounting its source.");
-        }
-        else if (mode_ == 4)
-        {
-            band.title = tr("Delete {title}?", {{"title", game->title}});
-            band.body = tr("This uninstalls the game from the console and removes its source files from the drive. This cannot be undone.");
-            band.note = tr("From {path}", {{"path", game->path}});
-        }
-        else
-        {
-            band.kicker = mode_ == 2 ? tr("Copy {title}", {{"title", game->title}}) : tr("Move {title}", {{"title", game->title}});
-            band.title = mode_ == 2 ? tr("Copy to drive") : tr("Move to drive");
-            band.body = std::string(mode_ == 3 ? tr("Move the source to another location. The original is removed "
-                                                    "only after the move succeeds.")
-                                               : tr("Create a second copy on the selected drive. The original stays "
-                                                    "in place.")) +
-                        " " +
-                        tr("Orbit checks the source and free space before starting. Pause "
-                           "active and queued downloads first. Existing destination files "
-                           "are not overwritten.");
-            band.note = tr("From {path}", {{"path", game->path}});
-            for (const LibraryDrive *drive : destinations())
-            {
-                xb::MenuItem option;
-                option.label = i18n::place(drive->label) + " \xC2\xB7 " + drive->path + " \xC2\xB7 " +
-                               tr("{size} free", {{"size", format_bytes(drive->free)}});
-                option.checked = drive->id == destination_id_;
-                band.options.push_back(std::move(option));
-            }
-            if (band.options.empty())
-            {
-                const bool fresh = state.have_library_storage && !state.library_storage.busy;
-                band.busy = !fresh && state.library_storage.error.empty();
-                band.error = !state.library_storage.error.empty()
-                                 ? std::string(tr(std::string_view(state.library_storage.error)))
-                             : fresh ? std::string(tr("Connect another writable drive, or configure another scan "
-                                                      "location in ShadowMount."))
-                                     : std::string(tr("Checking available destinations\xE2\x80\xA6"));
-            }
-        }
-        const char *confirm = ctx_.store.library_action().busy ? tr("Starting\xE2\x80\xA6")
-                              : mode_ == 1                     ? tr("Confirm unmount")
-                              : mode_ == 4                     ? tr("Confirm deletion")
-                              : mode_ == 2                     ? tr("Start copy")
-                                                               : tr("Confirm move");
+        band.title = tr("Delete {title}?", {{"title", game->title}});
+        band.body = tr("This uninstalls the game from the console and deletes it. This cannot be undone.");
+        const char *confirm = ctx_.store.library_action().busy ? tr("Starting\xE2\x80\xA6") : tr("Confirm deletion");
         band.buttons = {confirm, tr("Back")};
     }
     if (!error_.empty())
@@ -455,16 +271,6 @@ std::vector<xb::MenuItem> LibraryScreen::crossbar_menu() const
             items.push_back(xb::choice(i18n::place(value), value == location_, trn(count, "{count} game", "{count} games")));
         }
     }
-    else if (xb_menu_kind_ == 1)
-    {
-        const StorageJob &job = library.storage_job;
-        items.push_back(xb::action(icons::Icon::stop, tr("Cancel operation"),
-                                   job.active && job.cancellable && !job.cancel_requested && library.can("storage_job_cancel") &&
-                                       !ctx_.store.library_action().busy));
-        items.push_back(xb::action(icons::Icon::info, tr("Details"),
-                                   std::any_of(library.games.begin(), library.games.end(),
-                                               [&](const LibraryGame &g) { return g.title_id == job.title_id; })));
-    }
     else if (const FileEntry *entry = file_entry(files_pick_))
     {
         // An entry in Files: every action, the way in first.
@@ -480,7 +286,7 @@ std::vector<xb::MenuItem> LibraryScreen::crossbar_menu() const
 
 void LibraryScreen::leave_crossbar(Feedback &feedback)
 {
-    // Out of a game, a status view or Files, back to the row that opened it.
+    // Out of a game or Files, back to the row that opened it.
     std::string to;
     if (!selected_.empty())
     {
@@ -495,32 +301,20 @@ void LibraryScreen::leave_crossbar(Feedback &feedback)
         leave_files();
         to = "files";
     }
-    else if (view_ != 0)
-    {
-        to = "v:" + std::to_string(view_);
-        view_ = 0;
-        refilter();
-    }
     xb_.focus_key(crossbar_list(), to);
     feedback.play(hui::audio::Cue::back);
 }
 
 void LibraryScreen::update_band(const InputFrame &input, Feedback &feedback)
 {
-    // A question: its options (destinations) down, its buttons across.
     const LibrarySnapshot &library = ctx_.store.state().library;
     const xb::Band question = crossbar_band();
-    const int options = static_cast<int>(question.options.size());
-    const int count = options + static_cast<int>(question.buttons.size());
+    const int count = static_cast<int>(question.buttons.size());
     int to = xb_band_;
-    if (input.nav == Direction::down)
-        to = xb_band_ < options ? xb_band_ + 1 : -1;
-    else if (input.nav == Direction::up)
-        to = xb_band_ >= options ? options - 1 : xb_band_ - 1;
+    if (input.nav == Direction::left)
+        to = xb_band_ > 0 ? xb_band_ - 1 : -1;
     else if (input.nav == Direction::right)
-        to = xb_band_ >= options && xb_band_ + 1 < count ? xb_band_ + 1 : -1;
-    else if (input.nav == Direction::left)
-        to = xb_band_ > options ? xb_band_ - 1 : -1;
+        to = xb_band_ + 1 < count ? xb_band_ + 1 : -1;
     if (input.nav != Direction::none)
     {
         if (to >= 0 && to < count)
@@ -534,33 +328,18 @@ void LibraryScreen::update_band(const InputFrame &input, Feedback &feedback)
     const bool back = input.is_pressed(Action::back) || (input.is_pressed(Action::confirm) && xb_band_ == count - 1);
     if (back)
     {
-        scan_open_ = false;
         mode_ = 0;
         error_.clear();
         feedback.play(hui::audio::Cue::modal_close);
-    }
-    else if (input.is_pressed(Action::confirm) && xb_band_ < options)
-    {
-        const std::vector<const LibraryDrive *> targets = destinations();
-        destination_id_ = targets[static_cast<std::size_t>(xb_band_)]->id;
-        feedback.play(hui::audio::Cue::toggle);
     }
     else if (input.is_pressed(Action::confirm))
     {
         const LibraryGame *game = selected_game();
         const bool blocked = library.working() || ctx_.store.library_action().busy;
-        if (scan_open_)
-        {
-            if (blocked)
-                refuse(feedback, input);
-            else
-                run_library("scan", true, nullptr, {}, 0, feedback);
-        }
-        else if (game == nullptr || blocked || library.stale || !game->on_drive || ((mode_ == 2 || mode_ == 3) && destination_id_.empty()))
+        if (game == nullptr || blocked || library.stale)
             refuse(feedback, input);
         else
-            run_library(mode_ == 1 ? "unmount" : mode_ == 2 ? "copy" : mode_ == 4 ? "delete" : "move", true, game,
-                        (mode_ == 2 || mode_ == 3) ? destination_id_ : std::string(), 0, feedback);
+            run_library("delete", true, game, {}, 0, feedback);
     }
 }
 
@@ -585,7 +364,7 @@ Intent LibraryScreen::update_crossbar(const InputFrame &input, float dt, Feedbac
     xb::Row row;
     if (list.size > 0)
         list.fill(xb_.index, row);
-    const bool band = scan_open_ || (!selected_.empty() && mode_ != 0);
+    const bool band = !selected_.empty() && mode_ != 0;
     if (focused && keyboard_open_)
         update_keyboard(input, feedback);
     else if (focused && band)
@@ -608,24 +387,12 @@ Intent LibraryScreen::update_crossbar(const InputFrame &input, float dt, Feedbac
                                                                                  : std::string();
             refilter();
         }
-        else if (chosen == 0 && xb_menu_kind_ == 1)
-            run_library("cancel", false, nullptr, {}, library.storage_job.id, feedback);
-        else if (chosen == 1 && xb_menu_kind_ == 1)
-        {
-            for (const LibraryGame &game : library.games)
-                if (game.title_id == library.storage_job.title_id && selected_.empty())
-                {
-                    select_game(game.title_id, game.source_key);
-                    xb_.index = 0;
-                    xb_.snap();
-                }
-        }
     }
     else if (focused)
     {
         if (input.nav == Direction::up || input.nav == Direction::down)
             xb_.move(list, input, feedback);
-        else if (input.is_pressed(Action::back) && (!selected_.empty() || section_ == 1 || view_ != 0))
+        else if (input.is_pressed(Action::back) && (!selected_.empty() || section_ == 1))
             leave_crossbar(feedback);
         else if (input.is_pressed(Action::west) && selected_.empty() && section_ == 0 && state.have_library && library.ready())
         {
@@ -650,12 +417,6 @@ Intent LibraryScreen::update_crossbar(const InputFrame &input, float dt, Feedbac
                     feedback.play(hui::audio::Cue::select);
                 }
             }
-            else if (key == "job")
-            {
-                xb_menu_kind_ = 1;
-                xb_menu_.show(0);
-                feedback.play(hui::audio::Cue::modal_open);
-            }
             else if (key == "search")
             {
                 keyboard_open_ = true;
@@ -674,14 +435,6 @@ Intent LibraryScreen::update_crossbar(const InputFrame &input, float dt, Feedbac
                 xb_menu_.show(at);
                 feedback.play(hui::audio::Cue::modal_open);
             }
-            else if (key.rfind("v:", 0) == 0)
-            {
-                view_ = key[2] - '0';
-                refilter();
-                xb_.index = 0;
-                xb_.snap();
-                feedback.play(hui::audio::Cue::open);
-            }
             else if (key.rfind("g:", 0) == 0)
             {
                 const std::size_t bar = key.find('|');
@@ -692,7 +445,6 @@ Intent LibraryScreen::update_crossbar(const InputFrame &input, float dt, Feedbac
             }
             else if (key == "empty")
             {
-                view_ = 0;
                 query_.clear();
                 location_.clear();
                 format_.clear();
@@ -729,36 +481,10 @@ Intent LibraryScreen::update_crossbar(const InputFrame &input, float dt, Feedbac
                 open_folder({}, {});
                 feedback.play(hui::audio::Cue::open);
             }
-            else if (key == "scan")
-            {
-                scan_open_ = true;
-                xb_band_ = 0;
-                error_.clear();
-                feedback.play(hui::audio::Cue::modal_open);
-            }
-            else if (key == "mount" && game != nullptr)
-            {
-                if (!game->mounted)
-                    run_library("mount", false, game, {}, 0, feedback);
-                else
-                {
-                    mode_ = 1;
-                    xb_band_ = 0;
-                    feedback.play(hui::audio::Cue::modal_open);
-                }
-            }
-            else if (key == "delete" && game != nullptr && !game->mounted)
+            else if (key == "delete" && game != nullptr)
             {
                 mode_ = 4;
                 xb_band_ = 1; // on "Back": a deletion is never one press from the row
-                feedback.play(hui::audio::Cue::modal_open);
-            }
-            else if ((key == "copy" || key == "move") && game != nullptr)
-            {
-                mode_ = key == "copy" ? 2 : 3;
-                destination_id_.clear();
-                xb_band_ = 0;
-                ctx_.store.want_library_storage(true, true);
                 feedback.play(hui::audio::Cue::modal_open);
             }
             else
@@ -770,7 +496,7 @@ Intent LibraryScreen::update_crossbar(const InputFrame &input, float dt, Feedbac
     keyboard_.update(dt);
     keyboard_in_.target = keyboard_open_ ? 1.0f : 0.0f;
     keyboard_in_.update(dt, 14.0f);
-    xb_band_in_.target = !keyboard_open_ && (scan_open_ || (!selected_.empty() && mode_ != 0) || file_dialog_ != 0 || activity_open()) ? 1.0f : 0.0f;
+    xb_band_in_.target = !keyboard_open_ && ((!selected_.empty() && mode_ != 0) || file_dialog_ != 0 || activity_open()) ? 1.0f : 0.0f;
     xb_band_in_.update(dt, 16.0f);
     xb_.animate(dt);
     xb_menu_.animate(dt);
@@ -791,11 +517,11 @@ void LibraryScreen::draw_crossbar(Frame &frame) const
     const Snapshot &state = ctx_.store.state();
     const LibrarySnapshot &library = state.library;
     const ui::Type &type = ctx_.type;
-    // The bar: a game, a status view or Files takes Library's place.
+    // The bar: a game or Files takes Library's place.
     std::vector<xb::BarItem> bar = xb::sections(ctx_, false);
     int current = section::library;
     const LibraryGame *game = selected_game();
-    if (!selected_.empty() || section_ == 1 || view_ != 0)
+    if (!selected_.empty() || section_ == 1)
     {
         xb::BarItem here;
         if (!selected_.empty())
@@ -804,15 +530,10 @@ void LibraryScreen::draw_crossbar(Frame &frame) const
             here.icon = icons::Icon::box;
             here.label = game != nullptr ? game->title : std::string();
         }
-        else if (section_ == 1)
+        else
         {
             here.icon = icons::Icon::folder;
             here.label = files_drive_.empty() ? std::string(tr("Files")) : files_title();
-        }
-        else
-        {
-            here.icon = kViewIcons[view_];
-            here.label = tr(kViewNames[view_]);
         }
         bar = {bar[section::library], here};
         current = 1;
@@ -827,18 +548,11 @@ void LibraryScreen::draw_crossbar(Frame &frame) const
     list.push_opacity(1.0f - hide);
     if (!selected_.empty() && game != nullptr)
     {
-        // The game's statuses, as Store's details list them.
+        // The game's facts, as Store's details list them.
         std::vector<std::pair<std::string, std::string>> facts = {
-            {tr("Installation"), game->installed ? tr("Registered on the console") : tr("Not installed on the console")},
-            {tr("Mount status"), game->mounted ? tr("Mounted") : tr("Not mounted")},
-            {tr("Source"), game->on_drive ? tr("Available on drive") : tr("Unavailable; the drive or source may be missing")},
             {tr("Format"), game->format},
             {tr("Location"), i18n::place(game->location)},
-            {tr("Source size"), game->size >= 0.0                     ? format_bytes(game->size)
-                                : game->size_status == "unavailable" ? std::string(tr("Unavailable"))
-                                : library.measuring                  ? std::string(tr("Measuring\xE2\x80\xA6"))
-                                                                     : std::string(tr("Not measured"))},
-            {tr("Size reported by console"), game->installed_size < 0.0 ? std::string(tr("Not reported")) : format_bytes(game->installed_size)}};
+            {tr("Size"), game->size >= 0.0 ? format_bytes(game->size) : std::string(tr("Unknown"))}};
         const std::string kicker = (game->platform == "ps5"   ? std::string("PS5")
                                     : game->platform == "ps4" ? std::string("PS4")
                                                               : std::string(tr("Platform unknown"))) +
@@ -847,21 +561,17 @@ void LibraryScreen::draw_crossbar(Frame &frame) const
         if (library.has_action && library.action.title_id == game->title_id && !library.action.message.empty())
             notes.push_back(std::string(tr(std::string_view(library.action.message))));
         if (library.stale)
-            notes.push_back(tr("Saved snapshot. These statuses may have changed."));
-        if (game->found_by_orbit)
-            notes.push_back(tr("Orbit found this game itself because your ShadowMount version doesn\xE2\x80\x99t list games "
-                               "installed from PKG files. For the most complete list, update ShadowMount to 1.7beta5 or newer."));
+            notes.push_back(tr("Saved snapshot. This status may have changed."));
         if (!error_.empty() && mode_ == 0)
             notes.push_back(std::string(tr(std::string_view(error_))));
         xb::draw_panel(list, 400.0f, 0.0f, 0.0f, [&](hui::gfx::DrawList &out, float x, float y, float w)
         {
             y = xb::draw_label(ctx_, out, x, y, kicker);
             y = xb::draw_facts(ctx_, out, x, y + 18.0f, w, facts, 2);
-            ui::text(out, type.regular, tr("Source path"), x, y + 22.0f + 14.4f + 5.9f, 18.0f, ui::Color::rgb(0xffffff, 0.62f));
+            ui::text(out, type.regular, tr("Path"), x, y + 22.0f + 14.4f + 5.9f, 18.0f, ui::Color::rgb(0xffffff, 0.62f));
             y += 22.0f + 28.8f + 4.0f;
             const std::string path = game->path.empty() ? std::string(tr("Not reported")) : game->path;
             y = ui::paragraph(out, type.regular, path, x, y + 14.4f + 5.9f, 18.0f, w, 26.0f, ui::Color::rgb(0xffffff), 3) - 20.3f + 26.0f;
-            // What the statuses mean is on Library's own panel; here, only what needs attention.
             for (const std::string &note : notes)
                 y = ui::paragraph(out, type.regular, note, x, y + 16.0f + 12.0f + 5.3f, 17.0f, w, 24.0f, ui::Color::rgb(0xffd27a), 3) -
                     17.3f + 24.0f + 4.0f;
@@ -872,18 +582,13 @@ void LibraryScreen::draw_crossbar(Frame &frame) const
         draw_files_crossbar(frame, row);
     else if (library.ready())
     {
-        // The snapshot: when it was read, what the statuses mean, the drives' space.
+        // The snapshot: when it was read, the drives' space.
         std::vector<std::pair<std::string, std::string>> drives;
         for (const Drive &drive : state.drives)
             drives.emplace_back(i18n::place(drive.label), tr("{size} free", {{"size", format_bytes(drive.free_bytes)}}));
         xb::draw_panel(list, 430.0f, 0.0f, 0.0f, [&](hui::gfx::DrawList &out, float x, float y, float w)
         {
             y = xb::draw_label(ctx_, out, x, y, last_refreshed(library));
-            const std::string text = tr("Installed means registered on the console. Mounted means its source is "
-                                        "currently mounted. On drive means the source is available. These "
-                                        "statuses do not confirm that a game will launch.");
-            y = ui::paragraph(out, type.regular, text, x, y + 12.0f + 15.5f + 6.6f, 20.0f, w, 31.0f, ui::Color::rgb(0xffffff, 0.82f), 5) -
-                22.1f + 31.0f;
             y += 22.0f;
             for (const auto &[label, value] : drives)
             {
@@ -898,9 +603,7 @@ void LibraryScreen::draw_crossbar(Frame &frame) const
     if (xb_menu_.in.value > 0.01f)
     {
         std::string title = tr("Location");
-        if (xb_menu_kind_ == 1)
-            title = tr("Storage");
-        else if (xb_menu_kind_ == 3)
+        if (xb_menu_kind_ == 3)
             title = files_pick_;
         xb::draw_menu(ctx_, frame.overlay, title, crossbar_menu(), xb_menu_);
     }
@@ -923,7 +626,7 @@ std::vector<hui::ui::Hint> LibraryScreen::crossbar_hints() const
         return {{hui::ui::Button::square, tr("Delete")},
                 {hui::ui::Button::triangle, tr("Space")},
                 {hui::ui::Button::circle, tr("Close")}};
-    if (scan_open_ || (!selected_.empty() && mode_ != 0) || file_dialog_ != 0 || activity_open())
+    if ((!selected_.empty() && mode_ != 0) || file_dialog_ != 0 || activity_open())
         return {{hui::ui::Button::cross, tr("Select")}, {hui::ui::Button::circle, tr("Back")}};
     if (xb_menu_.open)
         return {{hui::ui::Button::cross, tr("Choose")}, {hui::ui::Button::circle, tr("Close")}};
@@ -953,16 +656,11 @@ std::vector<hui::ui::Hint> LibraryScreen::crossbar_hints() const
     }
     else if (row.key == "empty")
         hints.push_back({hui::ui::Button::cross, tr("Reset library filters")});
-    else if (row.key == "job")
-        hints.push_back({hui::ui::Button::cross, tr("Actions")});
     else if (row.key == "location")
         hints.push_back({hui::ui::Button::cross, tr("Change")});
     else if (row.key != "none" && row.key != "message" && row.key != "stale")
         hints.push_back({hui::ui::Button::cross, tr("Open")});
-    if (view_ != 0)
-        hints.push_back({hui::ui::Button::circle, tr("Back")});
-    else
-        hints.push_back({hui::ui::Button::l1, tr("Categories"), hui::ui::Button::r1});
+    hints.push_back({hui::ui::Button::l1, tr("Categories"), hui::ui::Button::r1});
     return hints;
 }
 
@@ -986,21 +684,11 @@ const LibraryGame *LibraryScreen::panorama_game() const
     return rows_.empty() ? nullptr : &library.games[static_cast<std::size_t>(rows_.front())];
 }
 
-std::vector<std::pair<char, std::string>> LibraryScreen::panorama_actions(const LibraryGame &g) const
+std::vector<std::pair<char, std::string>> LibraryScreen::panorama_actions(const LibraryGame &) const
 {
-    // A game's own group: mount or unmount, copy, move, Details; an item
-    // ShadowMount doesn't manage has Details only.
-    const LibrarySnapshot &library = ctx_.store.state().library;
+    // A game's own group: Delete, then Details.
     std::vector<std::pair<char, std::string>> out;
-    const bool transfer = g.managed && g.can_manage_source && g.on_drive;
-    if (g.managed && library.can(g.mounted ? "unmount_game" : "mount_game"))
-        out.emplace_back('M', g.mounted ? tr("Unmount game") : tr("Mount game"));
-    if (transfer && library.can("copy_game_source") && library.can("storage_job_status"))
-        out.emplace_back('C', tr("Copy to drive"));
-    if (transfer && library.can("move_game_source") && library.can("storage_job_status"))
-        out.emplace_back('V', tr("Move to drive"));
-    if (transfer)
-        out.emplace_back('X', tr("Delete game"));
+    out.emplace_back('X', tr("Delete game"));
     out.emplace_back('D', tr("Details"));
     return out;
 }
@@ -1038,7 +726,7 @@ pano::Page LibraryScreen::panorama_page() const
         tile.game = art_of(now, g.title_id);
         tile.name_on_focus = tile.game != nullptr;
         tile.label = g.title;
-        tile.sub = status_of(g) + " \xC2\xB7 " + (g.on_drive ? i18n::place(g.location) : std::string(tr("Drive disconnected")));
+        tile.sub = i18n::place(g.location);
         if (tile.game == nullptr)
         {
             // An item without catalogue art: a warm tile with its box.
@@ -1047,85 +735,29 @@ pano::Page LibraryScreen::panorama_page() const
             tile.has_icon = true;
             tile.icon = icons::Icon::box;
         }
-        tile.off = !g.on_drive;
         if (i == 0)
             tile.label_size = 30.0f;
     };
     page.groups.push_back(std::move(games));
 
-    // The selected game's own group, or the copy or move under way.
+    // The selected game's own group.
     const LibraryGame *game = panorama_game();
-    if (library.has_storage_job && library.storage_job.id > 0)
-    {
-        const StorageJob &j = library.storage_job;
-        const LibraryGame *of = nullptr;
-        for (const LibraryGame &g : library.games)
-            if (g.title_id == j.title_id)
-                of = &g;
-        pano::Group job;
-        job.title = pano::lower(of != nullptr ? of->title : j.title_id);
-        job.pattern = pano::Pattern::custom;
-        job.places = {{0, 0, 2, 2}, {0, 2, 1, 1}, {1, 2, 1, 1}};
-        job.size = of != nullptr ? 3 : 2;
-        const bool can_cancel = j.active && j.cancellable && !j.cancel_requested && library.can("storage_job_cancel") &&
-                                !ctx_.store.library_action().busy;
-        job.fill = [this, can_cancel](int i, pano::Tile &tile)
-        {
-            const Snapshot &now = ctx_.store.state();
-            const StorageJob &jj = now.library.storage_job;
-            if (i == 1 || i == 2)
-            {
-                tile.key = i == 1 ? "job:cancel" : "job:details";
-                tile.has_icon = true;
-                tile.icon = i == 1 ? icons::Icon::stop : icons::Icon::info;
-                tile.label = i == 1 ? tr("Cancel operation") : tr("Details");
-                if (i == 1)
-                {
-                    tile.has_bg = true;
-                    tile.bg = look::accent_color();
-                    tile.off = !can_cancel;
-                }
-                return;
-            }
-            tile.key = "job";
-            tile.game = art_of(now, jj.title_id);
-            tile.dim = 0.3f;
-            tile.label_size = 26.0f;
-            tile.kicker = std::string(jj.operation == "move" ? tr("Move") : tr("Copy")) +
-                          (jj.destination.empty() ? "" : " \xC2\xB7 " + tr("To {path}", {{"path", jj.destination}}));
-            for (const LibraryGame &g : now.library.games)
-                if (g.title_id == jj.title_id)
-                    tile.label = g.title;
-            const float progress = jj.state == "completed" ? 1.0f : jj.total > 0.0 ? static_cast<float>(std::min(1.0, jj.processed / jj.total)) : 0.0f;
-            tile.number = i18n::whole_percent(progress * 100.0f);
-            tile.number_size = 110.0f;
-            tile.sub = (jj.total > 0.0 ? tr("{done} of {total}", {{"done", format_bytes(jj.processed)}, {"total", format_bytes(jj.total)}}) : std::string()) +
-                       (jj.cancel_requested ? " \xC2\xB7 " + std::string(tr("Cancelling\xE2\x80\xA6")) : std::string()) +
-                       (jj.error.empty() ? std::string() : " \xC2\xB7 " + std::string(tr(std::string_view(jj.error))));
-            tile.bar = progress;
-            tile.bar_bad = !jj.error.empty();
-        };
-        page.groups.push_back(std::move(job));
-    }
-    else if (game != nullptr)
+    if (game != nullptr)
     {
         const std::vector<std::pair<char, std::string>> actions = panorama_actions(*game);
         pano::Group g;
         g.title = pano::lower(game->title);
         g.pattern = pano::Pattern::custom;
-        // The first action wide in the accent; the rest under it, two by two.
-        g.places = {{0, 0, 2, 1}, {0, 1, 1, 1}, {1, 1, 1, 1}, {0, 2, 1, 1}, {1, 2, 1, 1}};
-        // With details open, only the game's own actions stay.
+        g.places = {{0, 0, 2, 1}, {0, 1, 1, 1}, {1, 1, 1, 1}};
         int shown = static_cast<int>(actions.size());
         if (pn_details_)
             shown = static_cast<int>(std::count_if(actions.begin(), actions.end(), [](const auto &a) { return a.first != 'D'; }));
-        g.size = std::max(1, std::min(shown, 5));
+        g.size = std::max(1, std::min(shown, 2));
         const std::string status = (game->platform == "ps5" ? std::string("PS5") : game->platform == "ps4" ? std::string("PS4") : std::string(tr("Platform unknown"))) +
-                                   " \xC2\xB7 " + status_of(*game) + " \xC2\xB7 " + game->title_id;
-        const std::string line = status_of_line(*game);
-        const bool mounted = game->mounted, on_drive = game->on_drive, managed = game->managed;
+                                   " \xC2\xB7 " + game->title_id;
+        const std::string line = i18n::place(game->location);
         const bool stale = library.stale;
-        g.fill = [actions, status, line, blocked, mounted, on_drive, stale](int i, pano::Tile &tile)
+        g.fill = [actions, status, line, blocked, stale](int i, pano::Tile &tile)
         {
             if (i >= static_cast<int>(actions.size()))
                 return;
@@ -1133,39 +765,23 @@ pano::Page LibraryScreen::panorama_page() const
             tile.key = std::string("act:") + kind;
             tile.has_icon = true;
             tile.label = actions[static_cast<std::size_t>(i)].second;
-            tile.icon = kind == 'M'   ? (mounted ? icons::Icon::eject : icons::Icon::play)
-                        : kind == 'C' ? icons::Icon::copy
-                        : kind == 'V' ? icons::Icon::move
-                        : kind == 'X' ? icons::Icon::trash
-                                      : icons::Icon::info;
+            tile.icon = kind == 'X' ? icons::Icon::trash : icons::Icon::info;
             if (i == 0)
             {
-                // The first: what it does to this game, and where the game is.
-                tile.sub = stale ? std::string(tr("Showing the last successful result. Game and drive status may have changed."))
+                tile.sub = stale ? std::string(tr("Showing the last successful result. Game status may have changed."))
                            : kind == 'D' ? status
                                          : line;
                 tile.has_bg = !stale;
                 tile.bg = look::accent_color();
             }
-            tile.off = (kind == 'M' && (blocked || !on_drive)) || ((kind == 'C' || kind == 'V' || kind == 'X') && (blocked || mounted));
+            tile.off = kind == 'X' && blocked;
         };
-        if (!managed)
-        {
-            g.below_rows = 2;
-            g.cols = 4;
-            g.below = [this](hui::gfx::DrawList &list, float x, float top, float width)
-            {
-                pano::draw_text(ctx_, &list, x, top, width, tr("This item supports viewing details only. ShadowMount does not manage its source."),
-                                19.0f, ui::Color::rgb(0xffffff, 0.8f), pano::Face::body, 1.55f, 4);
-            };
-        }
         page.groups.push_back(std::move(g));
     }
 
     if (pn_details_ && game != nullptr)
     {
-        // The statuses, where the game lives (the one being copied or moved,
-        // while that runs), its path and what the words mean.
+        // The game's facts and its path.
         const LibraryGame copy = *game;
         pano::Group details;
         details.title = pano::lower(tr("Library game details"));
@@ -1175,34 +791,18 @@ pano::Page LibraryScreen::panorama_page() const
         {
             const LibraryGame &gg = copy;
             const std::vector<std::pair<std::string, std::string>> status = {
-                {tr("Installation"), gg.installed ? tr("Registered on the console") : tr("Not installed on the console")},
-                {tr("Mount status"), gg.mounted ? tr("Mounted") : tr("Not mounted")},
-                {tr("Source"), gg.on_drive ? tr("Available on drive") : tr("Unavailable; the drive or source may be missing")},
                 {tr("Format"), gg.format}};
             const std::vector<std::pair<std::string, std::string>> where = {
                 {tr("Location"), i18n::place(gg.location)},
-                {tr("Source size"), gg.size >= 0.0 ? format_bytes(gg.size)
-                                    : gg.size_status == "unavailable" ? std::string(tr("Unavailable"))
-                                    : ctx_.store.state().library.measuring ? std::string(tr("Measuring\xE2\x80\xA6"))
-                                                                           : std::string(tr("Not measured"))},
-                {tr("Size reported by console"), gg.installed_size < 0.0 ? std::string(tr("Not reported")) : format_bytes(gg.installed_size)}};
+                {tr("Size"), gg.size >= 0.0 ? format_bytes(gg.size) : std::string(tr("Unknown"))}};
             float y = top - 10.0f;
             y += pano::draw_caps(ctx_, &list, x, y, tr("Status"));
             y += pano::draw_pairs(ctx_, &list, x, y - 16.0f, width, status, 4) - 16.0f + 26.0f;
             y += pano::draw_caps(ctx_, &list, x, y, tr("Where it lives"));
             y += pano::draw_pairs(ctx_, &list, x, y - 16.0f, width, where, 4) - 16.0f + 20.0f;
-            y += pano::draw_text(ctx_, &list, x, y, width, tr("Source path"), 15.0f, pano::kFaint);
-            y += 4.0f + pano::draw_text(ctx_, &list, x, y + 4.0f, width, gg.path.empty() ? std::string(tr("Not reported")) : gg.path, 20.0f,
-                                        pano::kInk, pano::Face::medium, 1.6f, 2);
-            if (gg.found_by_orbit)
-                y += 18.0f + pano::draw_text(ctx_, &list, x, y + 18.0f, width,
-                                             tr("Orbit found this game itself because your ShadowMount version doesn\xE2\x80\x99t list games "
-                                                "installed from PKG files. For the most complete list, update ShadowMount to 1.7beta5 or newer."),
-                                             17.0f, pano::kAmber, pano::Face::body, 1.5f, 3);
-            pano::draw_text(ctx_, &list, x, y + 18.0f, width,
-                            tr("Installed means registered on the console. Mounted means its source is currently mounted. On drive means "
-                               "the source is available. These statuses do not confirm that a game will launch."),
-                            17.0f, pano::kFaint, pano::Face::body, 1.5f, 4);
+            y += pano::draw_text(ctx_, &list, x, y, width, tr("Path"), 15.0f, pano::kFaint);
+            pano::draw_text(ctx_, &list, x, y + 4.0f, width, gg.path.empty() ? std::string(tr("Not reported")) : gg.path, 20.0f,
+                            pano::kInk, pano::Face::medium, 1.6f, 2);
         };
         page.groups.push_back(std::move(details));
     }
@@ -1220,35 +820,8 @@ void LibraryScreen::panorama_run(char action, const LibraryGame *game, Feedback 
     const bool blocked = library.working() || ctx_.store.library_action().busy || library.stale;
     switch (action)
     {
-    case 'M':
-        if (game == nullptr || blocked || !game->on_drive)
-            refuse(feedback, input);
-        else if (!game->mounted)
-            run_library("mount", false, game, {}, 0, feedback);
-        else
-        {
-            show_game(game->title_id, game->source_key);
-            mode_ = 1;
-            xb_band_ = 0;
-            feedback.play(hui::audio::Cue::modal_open);
-        }
-        break;
-    case 'C':
-    case 'V':
-        if (game == nullptr || blocked || game->mounted)
-            refuse(feedback, input);
-        else
-        {
-            show_game(game->title_id, game->source_key);
-            mode_ = action == 'C' ? 2 : 3;
-            destination_id_.clear();
-            xb_band_ = 0;
-            ctx_.store.want_library_storage(true, true);
-            feedback.play(hui::audio::Cue::modal_open);
-        }
-        break;
     case 'X':
-        if (game == nullptr || blocked || game->mounted)
+        if (game == nullptr || blocked)
             refuse(feedback, input);
         else
         {
@@ -1268,17 +841,6 @@ void LibraryScreen::panorama_run(char action, const LibraryGame *game, Feedback 
         pn_picker_ = 0;
         feedback.play(hui::audio::Cue::modal_open);
         break;
-    case 'c':
-        if (library.working())
-            refuse(feedback, input);
-        else
-        {
-            scan_open_ = true;
-            xb_band_ = 0;
-            error_.clear();
-            feedback.play(hui::audio::Cue::modal_open);
-        }
-        break;
     case 'o':
         // A drive's tile: Files, in that drive.
         if (files_pick_.empty())
@@ -1294,15 +856,6 @@ void LibraryScreen::panorama_run(char action, const LibraryGame *game, Feedback 
     case 'a':
         show_activity(feedback);
         break;
-    case 'x':
-    {
-        const StorageJob &j = library.storage_job;
-        if (!j.active || !j.cancellable || j.cancel_requested || !library.can("storage_job_cancel") || ctx_.store.library_action().busy)
-            refuse(feedback, input);
-        else
-            run_library("cancel", false, nullptr, {}, j.id, feedback);
-        break;
-    }
     default:
         refuse(feedback, input);
         break;
@@ -1311,10 +864,8 @@ void LibraryScreen::panorama_run(char action, const LibraryGame *game, Feedback 
 
 pano::AppBar LibraryScreen::panorama_bar(const pano::Page &page) const
 {
-    // Everything for the focused place: a game's actions, a drive's, the
-    // copy under way; then search and the scan.
+    // Everything for the focused place: a game's actions, a drive's; then search.
     const Snapshot &state = ctx_.store.state();
-    const LibrarySnapshot &library = state.library;
     const std::string key = pano_.focused_key(page);
     pano::AppBar bar;
     const auto add = [&](char kind, std::string title, bool off = false, std::string sub = {})
@@ -1331,11 +882,6 @@ pano::AppBar LibraryScreen::panorama_bar(const pano::Page &page) const
         bar.head = tr("Files");
         add('o', tr("Open drive"));
     }
-    else if (key.rfind("job", 0) == 0)
-    {
-        bar.head = tr("Library");
-        add('x', tr("Cancel operation"));
-    }
     else if (const LibraryGame *g = panorama_game())
     {
         bar.head = g->title;
@@ -1346,8 +892,6 @@ pano::AppBar LibraryScreen::panorama_bar(const pano::Page &page) const
                                     : std::string(tr("Check for updates")),
         state.game_update_status.checking);
     add('S', tr("Search your library"), false, query_.empty() ? std::string() : "\xE2\x80\x9C" + query_ + "\xE2\x80\x9D");
-    if (library.can("rescan"))
-        add('c', tr("Scan for games"), library.working());
     bar.focus = pn_bar_focus_;
     return bar;
 }
@@ -1360,10 +904,9 @@ Intent LibraryScreen::update_panorama(const InputFrame &input, float dt, Feedbac
     pano::keyboard_look(keyboard_.style);
     keyboard_.set_azerty(ctx_.azerty);
     keyboard_.set_bounds(pano::keyboard_keys());
-    // The page shows Files' drives and the operation too: keep them coming while it's here.
-    ctx_.store.want_library_storage(true);
+    // The page shows Files' drives too: keep them coming while it's here.
     ctx_.store.want_files(true);
-    const bool band = scan_open_ || (!selected_.empty() && mode_ != 0);
+    const bool band = !selected_.empty() && mode_ != 0;
     if (!band && !selected_.empty())
         selected_.clear();
     pano::Page page = panorama_page();
@@ -1374,21 +917,11 @@ Intent LibraryScreen::update_panorama(const InputFrame &input, float dt, Feedbac
         update_keyboard(input, feedback);
     else if (focused && band)
     {
-        // A question: destination tiles across, its buttons under them.
-        const xb::Band question = crossbar_band();
-        const int options = static_cast<int>(question.options.size());
         InputFrame step = input;
         if (input.nav != Direction::none)
         {
-            int to = xb_band_;
-            if (xb_band_ < options)
-                to = input.nav == Direction::left ? xb_band_ - 1 : input.nav == Direction::right ? xb_band_ + 1 : input.nav == Direction::down ? options : -1;
-            else
-                to = input.nav == Direction::up ? (options > 0 ? 0 : -1)
-                     : input.nav == Direction::left ? (xb_band_ > options ? xb_band_ - 1 : -1)
-                     : input.nav == Direction::right ? xb_band_ + 1
-                                                     : -1;
-            if (to >= 0 && to < options + static_cast<int>(question.buttons.size()) && (xb_band_ >= options || to < options || input.nav == Direction::down))
+            const int to = input.nav == Direction::left ? xb_band_ - 1 : input.nav == Direction::right ? xb_band_ + 1 : -1;
+            if (to >= 0 && to < 2)
             {
                 xb_band_ = to;
                 feedback.play(hui::audio::Cue::focus);
@@ -1511,7 +1044,6 @@ Intent LibraryScreen::update_panorama(const InputFrame &input, float dt, Feedbac
             {
                 if (state.have_library && library.ready() && !library.games.empty())
                 {
-                    view_ = 0;
                     query_.clear();
                     location_.clear();
                     format_.clear();
@@ -1552,7 +1084,7 @@ Intent LibraryScreen::update_panorama(const InputFrame &input, float dt, Feedbac
                 panorama_run('a', game, feedback, input);
             else if (key.rfind("g:", 0) == 0)
             {
-                // A game: Cross does its first action (mount or unmount, else Details).
+                // A game: Cross does its first action (delete, else Details).
                 const std::vector<std::pair<char, std::string>> actions = game != nullptr ? panorama_actions(*game)
                                                                                           : std::vector<std::pair<char, std::string>>{};
                 if (!actions.empty())
@@ -1562,19 +1094,6 @@ Intent LibraryScreen::update_panorama(const InputFrame &input, float dt, Feedbac
                 panorama_run(key[4], game, feedback, input);
             else if (key == "search")
                 panorama_run('S', game, feedback, input);
-            else if (key == "scan")
-                panorama_run('c', game, feedback, input);
-            else if (key == "job:cancel")
-                panorama_run('x', game, feedback, input);
-            else if (key == "job:details" || key == "job")
-            {
-                // The game being copied or moved: its statuses.
-                for (const LibraryGame &g : library.games)
-                    if (g.title_id == library.storage_job.title_id)
-                        pn_game_ = game_key(g);
-                pn_details_ = true;
-                feedback.play(hui::audio::Cue::open);
-            }
             else
                 refuse(feedback, input);
         }
@@ -1597,7 +1116,7 @@ Intent LibraryScreen::update_panorama(const InputFrame &input, float dt, Feedbac
             pn_game_ = now_key;
             pn_details_ = false;
         }
-        else if (pn_details_ && now_key.rfind("act:", 0) != 0 && now_key.rfind("job", 0) != 0 && !band && !pn_bar_open_)
+        else if (pn_details_ && now_key.rfind("act:", 0) != 0 && !band && !pn_bar_open_)
             pn_details_ = false;
         if (now_key.rfind("drive:", 0) == 0)
             files_pick_ = now_key.substr(6);
@@ -1611,7 +1130,7 @@ Intent LibraryScreen::update_panorama(const InputFrame &input, float dt, Feedbac
     keyboard_.update(dt);
     keyboard_in_.target = keyboard_open_ ? 1.0f : 0.0f;
     keyboard_in_.update(dt, 14.0f);
-    xb_band_in_.target = !keyboard_open_ && (scan_open_ || (!selected_.empty() && mode_ != 0) || file_dialog_ != 0 || activity_open()) ? 1.0f : 0.0f;
+    xb_band_in_.target = !keyboard_open_ && ((!selected_.empty() && mode_ != 0) || file_dialog_ != 0 || activity_open()) ? 1.0f : 0.0f;
     xb_band_in_.update(dt, 16.0f);
     pn_picker_in_.target = pn_picker_ >= 0 ? 1.0f : 0.0f;
     pn_picker_in_.update(dt, look::prefs().reduced_motion ? 40.0f : 16.0f);
@@ -1662,36 +1181,31 @@ void LibraryScreen::draw_panorama(Frame &frame) const
         const bool busy = !state.have_library || library.busy;
         if (busy)
             pano::draw_empty(ctx_, list, tr("Library"), tr("Finding your games"),
-                             tr("Reading installed titles and drive availability from ShadowMount."), with_files({}), true);
+                             tr("Reading the PKG games installed on your PS5."), with_files({}), true);
         else
-            pano::draw_empty(ctx_, list, tr("ShadowMount isn\xE2\x80\x99t answering"), tr("Connect your library"),
-                             std::string(tr("Library uses ShadowMount\xE2\x80\x99s local games API on your PS5. Start a version with that API "
-                                            "enabled, then select Try again.")) +
-                                 " " + tr("Games are not inferred from download history."),
+            pano::draw_empty(ctx_, list, tr("Library isn\xE2\x80\x99t answering"), tr("Connect your library"),
+                             std::string(tr("Could not read your installed games. Select Try again.")),
                              with_files({pano::button(tr("Try again"), icons::Icon::refresh, true)}));
     }
     else if (rows_.empty())
     {
         if (library.games.empty())
             pano::draw_empty(ctx_, list, tr("Library"), tr("No games reported yet"),
-                             tr("ShadowMount has not reported any installed or on-drive games yet."), with_files({}));
+                             tr("Orbit hasn't found any installed PKG games yet."), with_files({}));
         else
             pano::draw_empty(ctx_, list, query_.empty() ? std::string(tr("Library")) : "\xE2\x80\x9C" + query_ + "\xE2\x80\x9D",
-                             tr("No matching games"), tr("Try a different title, status or location."),
+                             tr("No matching games"), tr("Try a different title or location."),
                              with_files({pano::button(tr("Reset library filters"), icons::Icon::refresh, true)}));
     }
     else
     {
-        // Under the title: the selected game's status, or the snapshot's age when it's old;
-        // then a scan ShadowMount is running on its own.
+        // Under the title: the selected game's location, or the snapshot's age when it's old.
         const LibraryGame *game = panorama_game();
         std::string line;
         if (library.stale)
-            line = last_refreshed(library) + " \xC2\xB7 " + tr("Saved snapshot. These statuses may have changed.");
+            line = last_refreshed(library) + " \xC2\xB7 " + tr("Saved snapshot. This status may have changed.");
         else if (game != nullptr)
-            line = status_of(*game) + " \xC2\xB7 " + (game->on_drive ? i18n::place(game->location) : std::string(tr("Drive disconnected")));
-        if (library.scanning)
-            line += (line.empty() ? "" : " \xC2\xB7 ") + std::string(tr("Looking for new games\xE2\x80\xA6"));
+            line = i18n::place(game->location);
         if (!line.empty())
             ui::text_fit(list, ctx_.type.regular, line, pano::kLeft, pano::baseline(256.0f, 22.0f), 22.0f, 1720.0f,
                          library.stale ? pano::kAmber : pano::kDim);
@@ -1776,7 +1290,7 @@ void LibraryScreen::draw_panorama(Frame &frame) const
     }
     else if (xb_band_in_.value > 0.01f)
     {
-        // A question: Store's words in a message band, destinations as tiles.
+        // A question: Store's words in a message band.
         const xb::Band question = crossbar_band();
         pano::Band band;
         band.kicker = question.kicker;
@@ -1784,21 +1298,6 @@ void LibraryScreen::draw_panorama(Frame &frame) const
         band.body = question.body + (question.note.empty() ? std::string() : " " + question.note);
         band.error = question.error;
         band.busy = question.busy;
-        if (!question.options.empty())
-        {
-            band.tiles_label = tr("Destination drive");
-            const std::vector<const LibraryDrive *> targets = destinations();
-            for (std::size_t i = 0; i < targets.size() && i < question.options.size(); ++i)
-            {
-                pano::Tile tile;
-                tile.has_icon = true;
-                tile.icon = icons::Icon::drive;
-                tile.label = i18n::place(targets[i]->label);
-                tile.sub = tr("{size} free", {{"size", format_bytes(targets[i]->free)}});
-                tile.check = tile.selected = question.options[i].checked;
-                band.tiles.push_back(std::move(tile));
-            }
-        }
         for (const std::string &b : question.buttons)
             band.buttons.push_back(pano::button(b));
         band.focus = xb_band_;
@@ -1812,7 +1311,7 @@ std::vector<hui::ui::Hint> LibraryScreen::panorama_hints() const
     const LibrarySnapshot &library = state.library;
     if (keyboard_open_)
         return {{hui::ui::Button::square, tr("Delete")}, {hui::ui::Button::triangle, tr("Space")}, {hui::ui::Button::circle, tr("Close")}};
-    if (scan_open_ || (!selected_.empty() && mode_ != 0))
+    if (!selected_.empty() && mode_ != 0)
         return {};
     if (section_ == 1)
         return files_panorama_hints();

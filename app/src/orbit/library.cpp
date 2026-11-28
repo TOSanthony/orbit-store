@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The browser storefront's Library (src/Library.tsx, src/LibraryActions.tsx,
-// docs/library.md) for a controller. Orbit reads ShadowMount's local games API;
-// this screen shows what it reports, never infers games from downloads, and
-// sends only explicit actions: scan, mount, unmount, measure, copy, move and
-// cancel, with the same confirmations as the browser.
+// docs/library.md) for a controller. Orbit finds installed PKGs itself; this
+// screen shows what it reports, never infers games from downloads, and sends
+// only one explicit action, delete, with the same confirmation as the browser.
 
 #include "orbit/screens.hpp"
 #include "orbit/i18n.hpp"
@@ -26,8 +25,8 @@ constexpr float kTile = 268.333f;
 constexpr float kColumnStep = (1920.0f - 2.0f * ui::kGutter - kTile) / (kColumns - 1);
 constexpr float kCardStep = 346.0f;
 constexpr float kKeyboardTop = 560.0f;
-constexpr const char *kViews[] = {/* i18n */ "All games", /* i18n */ "Installed", /* i18n */ "On drive", /* i18n */ "Unavailable"};
-constexpr int kViewCount = 4;
+constexpr const char *kViews[] = {/* i18n */ "All games"};
+constexpr int kViewCount = 1;
 constexpr const char *kSections[] = {/* i18n */ "Games", /* i18n */ "Files"};
 constexpr float kPanelWidth = 1000.0f;
 
@@ -102,19 +101,9 @@ std::string dlc_label(const Snapshot &state)
     return std::string(tr("DLC")) + " (" + std::to_string(state.game_dlc) + ")";
 }
 
-bool in_view(const LibraryGame &game, int view)
+bool in_view(const LibraryGame &, int)
 {
-    switch (view)
-    {
-    case 1:
-        return game.installed;
-    case 2:
-        return game.on_drive;
-    case 3:
-        return !game.on_drive;
-    default:
-        return true;
-    }
+    return true;
 }
 
 bool folded_contains(std::string_view text, std::string_view query)
@@ -150,44 +139,6 @@ std::string checked_time(double unix)
     return format_age(unix, unix_seconds());
 }
 
-// .library-label: a small outlined tag, tinted by meaning.
-float label(hui::gfx::DrawList &list, const ui::Type &type, float x, float y, std::string_view text,
-            int tint)
-{
-    static const ui::Color kInk[] = {ui::color::text3, ui::Color::rgb(0xd0d0d0),
-                                     ui::Color::rgb(0xd0d0d0), ui::Color::rgb(0xd0d0d0),
-                                     ui::Color::rgb(0xd0d0d0)};
-    static const ui::Color kFill[] = {
-        ui::Color{0, 0, 0, 0}, ui::Color::rgb(0xffffff, 0.13f), ui::Color::rgb(0xffffff, 0.1f),
-        ui::Color::rgb(0xffffff, 0.12f), ui::Color::rgb(0xffffff, 0.09f)};
-    static const ui::Color kEdge[] = {
-        ui::color::line, ui::Color::rgb(0xffffff, 0.25f), ui::Color::rgb(0xffffff, 0.22f),
-        ui::Color::rgb(0xffffff, 0.24f), ui::Color::rgb(0xffffff, 0.25f)};
-    const float width = type.regular.measure(text, 14.0f) + 20.0f;
-    list.bordered_rect({x, y, width, 26.0f}, 5.0f, kFill[tint], 1.0f, kEdge[tint]);
-    ui::text(list, type.regular, text, x + 10.0f, y + 18.0f, 14.0f, kInk[tint]);
-    return width;
-}
-
-float status_labels(hui::gfx::DrawList &list, const ui::Type &type, float x, float y,
-                    const LibraryGame &game, float max_x)
-{
-    // Installed / Not installed, Mounted, On drive / Source missing.
-    const float start = x;
-    x += label(list, type, x, y, game.installed ? tr("Installed") : tr("Not installed"),
-               game.installed ? 1 : 0) +
-         7.0f;
-    if (game.mounted)
-        x += label(list, type, x, y, tr("Mounted"), 3) + 7.0f;
-    if (x + 90.0f > max_x)
-    {
-        x = start;
-        y += 33.0f;
-    }
-    label(list, type, x, y, game.on_drive ? tr("On drive") : tr("Source missing"), game.on_drive ? 2 : 4);
-    return y + 26.0f;
-}
-
 // What draw_cover needs to ask Orbit for a library game's picture: its "local-" art ID.
 Game local_cover(const LibraryGame &game)
 {
@@ -195,12 +146,6 @@ Game local_cover(const LibraryGame &game)
     local.id = "local-" + game.title_id;
     local.title = game.title;
     return local;
-}
-
-std::string file_name(const std::string &path)
-{
-    const std::size_t slash = path.rfind('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
 } // namespace
@@ -218,13 +163,11 @@ LibraryScreen::LibraryScreen(Context &context) : Screen(context)
 void LibraryScreen::focus()
 {
     refilter();
-    ctx_.store.want_library_storage(mode_ >= 2);
     ctx_.store.want_files(section_ == 1);
 }
 
 void LibraryScreen::blur()
 {
-    ctx_.store.want_library_storage(false);
     ctx_.store.want_files(false);
 }
 
@@ -294,24 +237,6 @@ const LibraryGame *LibraryScreen::selected_game() const
     return nullptr;
 }
 
-std::vector<const LibraryDrive *> LibraryScreen::destinations() const
-{
-    // Writable destinations other than the source's own folder.
-    std::vector<const LibraryDrive *> out;
-    const LibraryGame *game = selected_game();
-    if (game == nullptr)
-        return out;
-    const std::string parent = game->path.substr(0, game->path.rfind('/'));
-    for (const LibraryDrive &drive : ctx_.store.state().library_storage.destinations)
-    {
-        if (drive.read_only || drive.path == game->path || drive.path == parent ||
-            drive.path.rfind(game->path + "/", 0) == 0)
-            continue;
-        out.push_back(&drive);
-    }
-    return out;
-}
-
 // Location and Format: every value the inventory reports, sorted. The picker
 // shows locations translated, so a choice maps back through this list.
 std::vector<std::string> LibraryScreen::filter_values() const
@@ -331,20 +256,6 @@ std::vector<std::string> LibraryScreen::picker_options(int *selected) const
 {
     std::vector<std::string> options;
     *selected = 0;
-    if (picking_ == Kind::destination)
-    {
-        options.push_back(tr("Choose a destination"));
-        const std::vector<const LibraryDrive *> targets = destinations();
-        for (std::size_t i = 0; i < targets.size(); ++i)
-        {
-            options.push_back(i18n::place(targets[i]->label) + " \xC2\xB7 " + targets[i]->path +
-                              " \xC2\xB7 " +
-                              tr("{size} free", {{"size", format_bytes(targets[i]->free)}}));
-            if (targets[i]->id == destination_id_)
-                *selected = static_cast<int>(i) + 1;
-        }
-        return options;
-    }
     const std::vector<std::string> values = filter_values();
     options.push_back(picking_ == Kind::location ? tr("All locations") : tr("All formats"));
     const std::string &current = picking_ == Kind::location ? location_ : format_;
@@ -368,13 +279,6 @@ std::vector<LibraryScreen::Control> LibraryScreen::page_controls() const
     int row = 0;
     // Header actions, then one compact row of status tabs, search and location.
     float right = 1920.0f - ui::kGutter;
-    if (library.can("rescan") && section_ == 0)
-    {
-        const float w =
-            ui::button_width(type, tr("Scan for games"), 20.0f, ui::ButtonKind::secondary) + 40.0f;
-        out.push_back({Kind::scan, 0, row, {right - w, 112.0f, w, 66.0f}});
-        right -= w + 16.0f;
-    }
     if (section_ == 0)
     {
         // As wide as its text, which changes to "Checking…" while it looks.
@@ -384,28 +288,28 @@ std::vector<LibraryScreen::Control> LibraryScreen::page_controls() const
     }
     if (section_ == 0 && (!state.have_library || !library.ready()))
     {
-        // ShadowMount isn't answering. Everything else reads, scans and measures on its own.
+        // The library isn't answering.
         const float w = ui::button_width(type, tr("Try again"), 18.0f, ui::ButtonKind::secondary);
         out.push_back({Kind::refresh, 0, row, {right - w, 112.0f, w, 66.0f}});
         right -= w + 16.0f;
     }
-    // Games and Files: Files works without ShadowMount, so it's always here.
+    // Games and Files: Files doesn't depend on the library read, so it's always here.
     out.push_back({Kind::section, 1 - section_, row, {right - 204.0f, 112.0f, 204.0f, 66.0f}});
     std::reverse(out.begin(), out.end());
     ++row;
     if (section_ == 1)
     {
         const std::vector<Control> files =
-            files_controls(216.0f + (library.has_storage_job && library.storage_job.id > 0 ? 70.0f : 0.0f));
+            files_controls(216.0f + (false ? 70.0f : 0.0f));
         out.insert(out.end(), files.begin(), files.end());
         return out;
     }
     if (!state.have_library || !library.ready())
         return out;
     float y = 216.0f + (library.message.empty() && state.library_error.empty() ? 0.0f : 96.0f);
-    if (library.stale || library.scanning)
+    if (library.stale || false)
         y += 36.0f;
-    if (library.has_storage_job && library.storage_job.id > 0)
+    if (false)
         y += 70.0f;
     for (int v = 0; v < kViewCount; ++v)
         out.push_back({Kind::view,
@@ -443,65 +347,21 @@ std::vector<LibraryScreen::Control> LibraryScreen::panel_controls() const
     const LibraryGame *game = selected_game();
     if (game == nullptr)
         return out;
-    const LibrarySnapshot &library = ctx_.store.state().library;
     const ui::Type &type = ctx_.type;
     const float left = 960.0f - kPanelWidth * 0.5f + 56.0f;
-    float x = left;
     const float y = 400.0f;
+    (void)y;
     if (mode_ == 0)
     {
-        const bool transfer = game->managed && game->can_manage_source && game->on_drive;
-        if (game->managed && library.can(game->mounted ? "unmount_game" : "mount_game"))
-        {
-            const char *text = game->mounted ? tr("Unmount game") : tr("Mount game");
-            const float w = ui::button_width(type, text, 18.0f, ui::ButtonKind::primary,
-                                             game->mounted ? ui::Glyph::unmount : ui::Glyph::mount);
-            out.push_back({Kind::action, 0, 0, {x, y, w, 48.0f}});
-            x += w + 12.0f;
-        }
-        if (transfer && library.can("copy_game_source") && library.can("storage_job_status"))
-        {
-            const float w =
-                ui::button_width(type, tr("Copy to drive"), 18.0f, ui::ButtonKind::secondary,
-                                 ui::Glyph::copy);
-            out.push_back({Kind::action, 1, 0, {x, y, w, 48.0f}});
-            x += w + 12.0f;
-        }
-        if (transfer && library.can("move_game_source") && library.can("storage_job_status"))
-        {
-            const float w =
-                ui::button_width(type, tr("Move to drive"), 18.0f, ui::ButtonKind::secondary,
-                                 ui::Glyph::move);
-            out.push_back({Kind::action, 2, 0, {x, y, w, 48.0f}});
-        }
-        // The buttons share the width of the facts table below them, side by side.
-        if (!out.empty())
-        {
-            const float gap = 12.0f, row_width = kPanelWidth - 112.0f;
-            const float each = (row_width - gap * static_cast<float>(out.size() - 1)) / static_cast<float>(out.size());
-            for (std::size_t k = 0; k < out.size(); ++k)
-                out[k].rect = {left + static_cast<float>(k) * (each + gap), y, each, 48.0f};
-        }
-        if (transfer)
-        {
-            // Under the facts table, centred between its last line and the note at the bottom.
-            const float w =
-                ui::button_width(type, tr("Delete game"), 18.0f, ui::ButtonKind::secondary, ui::Glyph::trash);
-            out.push_back({Kind::action, 3, 1, {960.0f - w * 0.5f, 821.0f, w, 48.0f}});
-        }
+        // Under the facts table, centred between its last line and the note at the bottom.
+        const float w =
+            ui::button_width(type, tr("Delete game"), 18.0f, ui::ButtonKind::secondary, ui::Glyph::trash);
+        out.push_back({Kind::action, 3, 1, {960.0f - w * 0.5f, 821.0f, w, 48.0f}});
         return out;
     }
-    // In the confirmation box: the destination (copy, move), then the buttons.
-    float cy = y + 150.0f;
-    if ((mode_ == 2 || mode_ == 3))
-    {
-        out.push_back({Kind::destination, 0, 0, {left, y + 168.0f, 640.0f, ui::kFieldHeight}});
-        cy = y + 340.0f;
-    }
-    const char *confirm = mode_ == 1   ? tr("Confirm unmount")
-                          : mode_ == 2 ? tr("Start copy")
-                          : mode_ == 4 ? tr("Confirm deletion")
-                                       : tr("Confirm move");
+    // In the confirmation box: just the buttons.
+    const float cy = y + 150.0f;
+    const char *confirm = tr("Confirm deletion");
     const float cw = ui::button_width(type, confirm, 18.0f);
     out.push_back({Kind::confirm, 0, 1, {left, cy, cw, 48.0f}});
     out.push_back({Kind::back,
@@ -523,8 +383,8 @@ float LibraryScreen::content_height() const
 
 // ---- input ----
 
-void LibraryScreen::run_library(const char *action, bool confirmed, const LibraryGame *game, const std::string &destination,
-                                int job, Feedback &feedback)
+void LibraryScreen::run_library(const char *action, bool confirmed, const LibraryGame *game, const std::string &,
+                                int, Feedback &feedback)
 {
     api::Client::LibraryRequest request;
     request.action = action;
@@ -533,8 +393,6 @@ void LibraryScreen::run_library(const char *action, bool confirmed, const Librar
         request.title_id = game->title_id;
         request.source_key = game->source_key;
     }
-    request.destination_id = destination;
-    request.job_id = job;
     request.confirmed = confirmed;
     error_.clear();
     ctx_.store.run_library_action(std::move(request));
@@ -586,7 +444,6 @@ Intent LibraryScreen::update(const InputFrame &input, float dt, Feedback &feedba
         {
             // An accepted action closes its confirmation; progress follows in the snapshot.
             mode_ = 0;
-            scan_open_ = false;
             panel_kind_ = Kind::action;
         }
     }
@@ -610,43 +467,12 @@ Intent LibraryScreen::update(const InputFrame &input, float dt, Feedback &feedba
         const int chosen = picker_.update(input, static_cast<int>(options.size()), feedback);
         if (chosen >= 0)
         {
-            if (picking_ == Kind::destination)
-            {
-                const std::vector<const LibraryDrive *> targets = destinations();
-                destination_id_ = chosen > 0 && chosen <= static_cast<int>(targets.size())
-                                      ? targets[static_cast<std::size_t>(chosen - 1)]->id
-                                      : std::string();
-            }
-            else
-            {
-                const std::vector<std::string> values = filter_values();
-                (picking_ == Kind::location ? location_ : format_) =
-                    chosen > 0 && chosen <= static_cast<int>(values.size())
-                        ? values[static_cast<std::size_t>(chosen - 1)]
-                        : std::string();
-                refilter();
-            }
-        }
-    }
-    else if (focused && scan_open_)
-    {
-        if (input.nav == Direction::left || input.nav == Direction::right)
-        {
-            scan_button_ = input.nav == Direction::right ? 1 : 0;
-            feedback.play(hui::audio::Cue::focus);
-        }
-        if (input.is_pressed(Action::back) ||
-            (input.is_pressed(Action::confirm) && scan_button_ == 1))
-        {
-            scan_open_ = false;
-            feedback.play(hui::audio::Cue::modal_close);
-        }
-        else if (input.is_pressed(Action::confirm))
-        {
-            if (library.working() || ctx_.store.library_action().busy)
-                refuse(feedback, input);
-            else
-                run("scan", true, nullptr, {}, 0);
+            const std::vector<std::string> values = filter_values();
+            (picking_ == Kind::location ? location_ : format_) =
+                chosen > 0 && chosen <= static_cast<int>(values.size())
+                    ? values[static_cast<std::size_t>(chosen - 1)]
+                    : std::string();
+            refilter();
         }
     }
     else if (focused && files_modal())
@@ -715,47 +541,27 @@ Intent LibraryScreen::update(const InputFrame &input, float dt, Feedback &feedba
             if (input.is_pressed(Action::confirm) && game != nullptr)
             {
                 const bool blocked = library.working() || ctx_.store.library_action().busy ||
-                                     library.stale || !game->on_drive;
+                                     library.stale;
                 switch (panel_kind_)
                 {
                 case Kind::action:
-                    if (blocked || (panel_index_ > 0 && game->mounted))
+                    if (blocked)
                     {
                         refuse(feedback, input);
                     }
-                    else if (panel_index_ == 0 && !game->mounted)
-                    {
-                        run("mount", false, game, {}, 0);
-                    }
                     else
                     {
-                        mode_ = panel_index_ == 0 ? 1 : panel_index_ == 1 ? 2 : panel_index_ == 2 ? 3 : 4;
-                        destination_id_.clear();
-                        panel_kind_ = (mode_ == 2 || mode_ == 3) ? Kind::destination : Kind::confirm;
+                        mode_ = 4;
+                        panel_kind_ = Kind::confirm;
                         panel_index_ = 0;
-                        if ((mode_ == 2 || mode_ == 3))
-                            ctx_.store.want_library_storage(true, true);
                         feedback.play(hui::audio::Cue::modal_open);
                     }
                     break;
-                case Kind::destination:
-                {
-                    int selected = 0;
-                    picking_ = Kind::destination;
-                    picker_options(&selected);
-                    picker_.show(selected);
-                    feedback.play(hui::audio::Cue::modal_open);
-                    break;
-                }
                 case Kind::confirm:
-                    if (blocked || ((mode_ == 2 || mode_ == 3) && destination_id_.empty()))
+                    if (blocked)
                         refuse(feedback, input);
                     else
-                        run(mode_ == 1   ? "unmount"
-                            : mode_ == 2 ? "copy"
-                            : mode_ == 4 ? "delete"
-                                         : "move",
-                            true, game, (mode_ == 2 || mode_ == 3) ? destination_id_ : std::string(), 0);
+                        run("delete", true, game, {}, 0);
                     break;
                 case Kind::back:
                     mode_ = 0;
@@ -879,12 +685,6 @@ Intent LibraryScreen::update(const InputFrame &input, float dt, Feedback &feedba
                 else
                     refuse(feedback, input);
                 break;
-            case Kind::scan:
-                scan_open_ = true;
-                scan_button_ = 0;
-                error_.clear();
-                feedback.play(hui::audio::Cue::modal_open);
-                break;
             case Kind::section:
                 if (focus_index_ == 1)
                 {
@@ -938,15 +738,6 @@ Intent LibraryScreen::update(const InputFrame &input, float dt, Feedback &feedba
                 break;
             }
         }
-        // Cancel a storage operation from anywhere on the page (Square).
-        if (input.is_pressed(Action::west) && library.has_storage_job && library.storage_job.active)
-        {
-            if (!library.storage_job.cancellable || library.storage_job.cancel_requested ||
-                !library.can("storage_job_cancel") || ctx_.store.library_action().busy)
-                refuse(feedback, input);
-            else
-                run("cancel", false, nullptr, {}, library.storage_job.id);
-        }
     }
 
     // Animation and scrolling.
@@ -958,14 +749,14 @@ Intent LibraryScreen::update(const InputFrame &input, float dt, Feedback &feedba
     keyboard_in_.target = keyboard_open_ ? 1.0f : 0.0f;
     keyboard_in_.update(dt, 14.0f);
     picker_.animate(dt);
-    panel_in_.target = selected_.empty() && !scan_open_ ? 0.0f : 1.0f;
+    panel_in_.target = selected_.empty() ? 0.0f : 1.0f;
     panel_in_.update(dt, 16.0f);
     const std::vector<Control> controls = page_controls();
     focus_amount_.resize(controls.size(), 0.0f);
     float target = scroll_.target;
     for (std::size_t i = 0; i < controls.size(); ++i)
     {
-        const bool on = focused && selected_.empty() && !scan_open_ && !keyboard_open_ &&
+        const bool on = focused && selected_.empty() && !keyboard_open_ &&
                         !picker_.open && !files_modal() && controls[i].kind == focus_kind_ &&
                         controls[i].index == focus_index_;
         focus_amount_[i] += ((on ? 1.0f : 0.0f) - focus_amount_[i]) * std::min(1.0f, dt * 16.0f);
@@ -1053,7 +844,7 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
     const int section_action = 1 - section_;
     header_action(list, type, rect(Kind::section, section_action), tr(kSections[section_action]),
                   amount(Kind::section, section_action), false, true, section_action == 1);
-    if (library.scanning && section_ == 0)
+    if (false && section_ == 0)
         ui::text(list, type.regular, tr("Looking for new games\xE2\x80\xA6"), ui::kGutter, 214.0f, 16.0f,
                  ui::color::text3);
     else if (library.stale && section_ == 0)
@@ -1063,7 +854,7 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
                           {{"time", checked_time(library.updated_at)}})
                      : std::string(tr("Saved snapshot \xC2\xB7 Not refreshed yet")),
                  ui::kGutter, 214.0f, 16.0f, ui::color::text3);
-    float y = 216.0f + ((library.stale || library.scanning) && section_ == 0 ? 36.0f : 0.0f);
+    float y = 216.0f + ((library.stale || false) && section_ == 0 ? 36.0f : 0.0f);
     const std::string &message =
         !state.library_error.empty() ? state.library_error : library.message;
     if (!message.empty() && section_ == 0)
@@ -1082,9 +873,8 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
         ui::text(list, type.light, busy ? tr("Finding your games") : tr("Connect your library"), 960.0f,
                  y + 270.0f, 32.0f, ui::color::text, ui::Align::center);
         ui::paragraph(list, type.regular,
-                      busy ? tr("Reading installed titles and drive availability from ShadowMount.")
-                           : tr("Library uses ShadowMount\xE2\x80\x99s local games API on your PS5. "
-                             "Start a version with that API enabled, then select Try again."),
+                      busy ? tr("Reading the PKG games installed on your PS5.")
+                           : tr("Could not read your installed games. Select Try again."),
                       960.0f, y + 316.0f, 20.0f, 600.0f, 30.0f, ui::color::text2, 3,
                       ui::Align::center);
         if (!busy)
@@ -1096,39 +886,6 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
         list.pop_transform();
         list.pop_clip();
         return;
-    }
-
-    // A running copy, move or measurement, on either section.
-    if (library.has_storage_job && library.storage_job.id > 0)
-    {
-        const StorageJob &job = library.storage_job;
-        const ui::Rect box{ui::kGutter, y, 1720.0f, 54.0f};
-        list.rounded_rect(box, 14.0f, ui::Color::rgb(0xffffff, 0.09f));
-        const float progress = job.state == "completed" ? 1.0f
-                               : job.total > 0.0
-                                   ? static_cast<float>(std::min(1.0, job.processed / job.total))
-                                   : 0.0f;
-        std::string title = job.title_id;
-        for (const LibraryGame &g : library.games)
-        {
-            if (g.title_id == job.title_id)
-                title = g.title;
-        }
-        const std::string what = std::string(job.operation == "copy"   ? tr("Copy")
-                                             : job.operation == "move" ? tr("Move")
-                                                                       : job.operation.c_str()) +
-                                 " \xC2\xB7 " + title;
-        ui::text_fit(list, type.medium, what, box.x + 18.0f, box.y + 23.0f, 16.0f, 360.0f,
-                     ui::color::text);
-        std::string right = i18n::percent(progress * 100.0);
-        if (job.active && job.cancellable && !job.cancel_requested)
-            right += std::string("  \xC2\xB7  \xE2\x96\xA1 ") + tr("Cancel");
-        else if (job.cancel_requested)
-            right += std::string("  \xC2\xB7  ") + tr("Cancelling\xE2\x80\xA6");
-        ui::text(list, type.regular, right, box.x + box.w - 18.0f, box.y + 23.0f, 15.0f,
-                 ui::color::text2, ui::Align::right);
-        ui::progress_bar(list, {box.x + 18.0f, box.y + 36.0f, box.w - 36.0f, 5.0f}, progress,
-                         job.state == "failed" ? ui::color::bad : ui::color::action);
     }
 
     if (section_ == 0)
@@ -1170,8 +927,8 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
                      ey + 40.0f, 32.0f, ui::color::text, ui::Align::center);
             ui::paragraph(list, type.regular,
                           library.games.empty()
-                              ? tr("ShadowMount has not reported any installed or on-drive games yet.")
-                              : tr("Try a different title, status or location."),
+                              ? tr("Orbit hasn't found any installed PKG games yet.")
+                              : tr("Try a different title or location."),
                           960.0f, ey + 86.0f, 20.0f, 640.0f, 30.0f, ui::color::text2, 2,
                           ui::Align::center);
             if (!library.games.empty())
@@ -1198,18 +955,10 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
                 // which (GET /api/v1/art/local-<title id>/cover), the same way for every client.
                 draw_cover(ctx_, list, local_cover(game), r, ui::kArtRadius);
                 list.pop_transform();
-                if (!game.on_drive)
-                    list.rounded_rect(r, ui::kArtRadius, ui::color::night0.with_alpha(0.3f));
                 ui::text_fit(list, type.medium, game.title, r.x, r.y + r.h + 30.0f, 20.0f, r.w,
                              ui::color::text);
-                std::string status = !game.on_drive   ? tr("Unavailable")
-                                     : game.mounted   ? tr("Mounted")
-                                     : game.installed ? tr("Installed")
-                                                      : tr("On drive");
-                status += " · " + (game.on_drive ? i18n::place(game.location)
-                                                 : std::string(tr("Drive disconnected")));
-                ui::text_fit(list, type.regular, status, r.x, r.y + r.h + 58.0f, 18.0f, r.w,
-                             ui::color::text2);
+                ui::text_fit(list, type.regular, i18n::place(game.location), r.x, r.y + r.h + 58.0f,
+                             18.0f, r.w, ui::color::text2);
             }
         }
         if (!rows_.empty())
@@ -1232,50 +981,16 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
     }
     else
     {
-        draw_files(frame, list, y + (library.has_storage_job && library.storage_job.id > 0 ? 70.0f : 0.0f), controls);
+        draw_files(frame, list, y + (false ? 70.0f : 0.0f), controls);
     }
     list.pop_transform();
 
     // ---- floating status: the last message and a running copy, move or measurement ----
     // Drawn at fixed screen positions near the bottom, so they never move the content.
     {
-        const bool has_job = library.has_storage_job && library.storage_job.id > 0;
         const std::string &note =
             !state.library_error.empty() ? state.library_error : library.message;
-        float bottom = 996.0f;
-        if (has_job)
-        {
-            const StorageJob &job = library.storage_job;
-            const ui::Rect box{ui::kGutter, bottom - 54.0f, 1380.0f, 54.0f};
-            list.rounded_rect(box, 14.0f, ui::color::night0.with_alpha(0.88f));
-            list.rounded_rect(box, 14.0f, ui::Color::rgb(0xffffff, 0.09f));
-            const float progress = job.state == "completed" ? 1.0f
-                                   : job.total > 0.0
-                                       ? static_cast<float>(std::min(1.0, job.processed / job.total))
-                                       : 0.0f;
-            std::string title = job.title_id;
-            for (const LibraryGame &g : library.games)
-            {
-                if (g.title_id == job.title_id)
-                    title = g.title;
-            }
-            const std::string what = std::string(job.operation == "copy"   ? tr("Copy")
-                                                 : job.operation == "move" ? tr("Move")
-                                                                           : job.operation.c_str()) +
-                                     " \xC2\xB7 " + title;
-            ui::text_fit(list, type.medium, what, box.x + 18.0f, box.y + 23.0f, 16.0f, 360.0f,
-                         ui::color::text);
-            std::string right = i18n::percent(progress * 100.0);
-            if (job.active && job.cancellable && !job.cancel_requested)
-                right += std::string("  \xC2\xB7  \xE2\x96\xA1 ") + tr("Cancel");
-            else if (job.cancel_requested)
-                right += std::string("  \xC2\xB7  ") + tr("Cancelling\xE2\x80\xA6");
-            ui::text(list, type.regular, right, box.x + box.w - 18.0f, box.y + 23.0f, 15.0f,
-                     ui::color::text2, ui::Align::right);
-            ui::progress_bar(list, {box.x + 18.0f, box.y + 36.0f, box.w - 36.0f, 5.0f}, progress,
-                             job.state == "failed" ? ui::color::bad : ui::color::action);
-            bottom -= 54.0f + 12.0f;
-        }
+        const float bottom = 996.0f;
         if (!note.empty() && ready)
         {
             const ui::Rect box{ui::kGutter, bottom - 64.0f, 800.0f, 64.0f};
@@ -1300,35 +1015,11 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
         overlay.rounded_rect({0.0f, 0.0f, 1920.0f, 1080.0f}, 0.0f,
                              ui::color::night0.with_alpha(0.55f));
         const LibraryGame *game = selected_game();
-        const ui::Rect panel{960.0f - kPanelWidth * 0.5f, 150.0f - 16.0f * (1.0f - in), kPanelWidth,
-                             scan_open_ ? 420.0f : 820.0f};
+        const ui::Rect panel{960.0f - kPanelWidth * 0.5f, 150.0f - 16.0f * (1.0f - in), kPanelWidth, 820.0f};
         frame.glass = true;
         ui::glass_modal(overlay, panel, frame.glass_texture);
         const float left = panel.x + 56.0f;
-        if (scan_open_)
-        {
-            ui::text(overlay, type.light, tr("Scan your drives?"), left, panel.y + 100.0f, 36.0f,
-                     ui::color::text);
-            ui::paragraph(overlay, type.regular,
-                          tr("ShadowMount will search its configured locations for games. It may "
-                          "register games on the console or mount detected sources. If a game is "
-                          "running, the scan may wait until it is safe."),
-                          left, panel.y + 150.0f, 19.0f, panel.w - 112.0f, 30.0f, ui::color::text2,
-                          4);
-            const float sw = ui::button_width(type, tr("Start scan"), 18.0f);
-            ui::button(overlay, type, {left, panel.y + 290.0f, sw, 48.0f}, tr("Start scan"),
-                       ui::ButtonKind::primary, scan_button_ == 0 ? 1.0f : 0.0f, !library.working(),
-                       18.0f);
-            ui::button(overlay, type,
-                       {left + sw + 12.0f, panel.y + 290.0f,
-                        ui::button_width(type, tr("Back"), 18.0f, ui::ButtonKind::secondary), 48.0f},
-                       tr("Back"), ui::ButtonKind::secondary, scan_button_ == 1 ? 1.0f : 0.0f, true,
-                       18.0f);
-            if (!error_.empty())
-                ui::text_fit(overlay, type.regular, tr(error_), left, panel.y + 380.0f, 17.0f,
-                             panel.w - 112.0f, ui::color::bad);
-        }
-        else if (game == nullptr)
+        if (game == nullptr)
         {
             ui::text(overlay, type.light, tr("This game is no longer reported"), left, panel.y + 100.0f,
                      36.0f, ui::color::text);
@@ -1344,7 +1035,6 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
                      panel.y + 64.0f, 14.4f, ui::color::text3);
             ui::text_fit(overlay, type.light, game->title, left, panel.y + 112.0f, 36.0f,
                          panel.w - 112.0f, ui::color::text);
-            status_labels(overlay, type, left, panel.y + 138.0f, *game, panel.x + panel.w - 56.0f);
             const std::vector<Control> buttons = panel_controls();
             const auto panel_focus = [&](Kind kind, int index)
             { return kind == panel_kind_ && index == panel_index_ && !picker_.open ? 1.0f : 0.0f; };
@@ -1364,46 +1054,14 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
                          left, note_y + 20.0f, 17.0f, ui::Color::rgb(0xd0d0d0));
             if (mode_ == 0)
             {
-                static const char *const kActions[] = {nullptr, /* i18n */ "Copy to drive", /* i18n */ "Move to drive", /* i18n */ "Delete game"};
                 for (const Control &c : buttons)
                 {
-                    const char *text = c.index == 0
-                                           ? (game->mounted ? tr("Unmount game") : tr("Mount game"))
-                                           : tr(kActions[c.index]);
-                    // The selected action is the white one; the others stay translucent.
                     const float action_focus = panel_focus(Kind::action, c.index);
-                    ui::button(overlay, type, {c.rect.x, c.rect.y, c.rect.w, c.rect.h}, text,
+                    ui::button(overlay, type, {c.rect.x, c.rect.y, c.rect.w, c.rect.h}, tr("Delete game"),
                                action_focus > 0.5f ? ui::ButtonKind::primary : ui::ButtonKind::secondary,
-                               action_focus,
-                               !library.working() && game->on_drive &&
-                                   (c.index == 0 || !game->mounted),
-                               18.0f, false,
-                               c.index == 0 ? (game->mounted ? ui::Glyph::unmount : ui::Glyph::mount)
-                               : c.index == 1 ? ui::Glyph::copy
-                               : c.index == 2 ? ui::Glyph::move
-                                              : ui::Glyph::trash);
+                               action_focus, !library.working(), 18.0f, false, ui::Glyph::trash);
                 }
-                float fy = 400.0f + 80.0f;
-                if (game->managed && game->can_manage_source && game->on_drive && game->mounted)
-                {
-                    ui::text(overlay, type.regular,
-                             tr("Unmount this game before copying or moving its source."), left, fy,
-                             15.0f, ui::color::text3);
-                    fy += 26.0f;
-                }
-                if (!game->managed)
-                {
-                    ui::text(overlay, type.regular,
-                             tr("This item supports viewing details only. ShadowMount does not manage "
-                             "its source."),
-                             left, fy, 15.0f, ui::color::text3);
-                    fy += 26.0f;
-                }
-                if (game->found_by_orbit)
-                    fy = ui::paragraph(overlay, type.regular,
-                                       tr("Orbit found this game itself because your ShadowMount version doesn\xE2\x80\x99t list games "
-                                          "installed from PKG files. For the most complete list, update ShadowMount to 1.7beta5 or newer."),
-                                       left, fy, 15.0f, panel.w - 112.0f, 22.0f, ui::color::text3, 3) + 4.0f;
+                const float fy = 400.0f + 80.0f;
                 // .library-facts
                 struct Fact
                 {
@@ -1411,22 +1069,10 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
                     std::string value;
                 };
                 std::vector<Fact> facts = {
-                    {tr("Installation"), game->installed ? tr("Registered on the console")
-                                                     : tr("Not installed on the console")},
-                    {tr("Mount status"), game->mounted ? tr("Mounted") : tr("Not mounted")},
-                    {tr("Source"), game->on_drive ? tr("Available on drive")
-                                              : tr("Unavailable; the drive or source may be missing")},
                     {tr("Format"), game->format},
                     {tr("Location"), i18n::place(game->location)},
-                    {tr("Source path"), game->path.empty() ? std::string(tr("Not reported")) : game->path},
-                    {tr("Source size"), game->size >= 0.0 ? format_bytes(game->size)
-                                    : game->size_status == "unavailable"
-                                        ? tr("Unavailable")
-                                    : library.measuring ? tr("Measuring\xE2\x80\xA6")
-                                                        : tr("Not measured")},
-                    {tr("Size reported by console"), game->installed_size < 0.0
-                                                     ? tr("Not reported")
-                                                     : format_bytes(game->installed_size)},
+                    {tr("Path"), game->path.empty() ? std::string(tr("Not reported")) : game->path},
+                    {tr("Size"), game->size >= 0.0 ? format_bytes(game->size) : tr("Unknown")},
                 };
                 // The label column fits the longest label, which runs long in German.
                 float label_w = 220.0f;
@@ -1447,92 +1093,21 @@ void LibraryScreen::draw(Frame &frame, bool focused) const
             else
             {
                 // .library-action-confirm
-                const ui::Rect box{left - 20.0f, 380.0f, panel.w - 72.0f,
-                                   (mode_ == 1 || mode_ == 4) ? 260.0f : 450.0f};
-                const std::string heading =
-                    mode_ == 1   ? std::string(tr("Unmount this game?"))
-                    : mode_ == 4 ? tr("Delete {title}?", {{"title", game->title}})
-                    : mode_ == 2 ? tr("Copy {title}", {{"title", game->title}})
-                                 : tr("Move {title}", {{"title", game->title}});
-                ui::text_fit(overlay, type.medium, heading, left, box.y + 44.0f, 22.0f,
-                             box.w - 40.0f, ui::color::text);
+                const ui::Rect box{left - 20.0f, 380.0f, panel.w - 72.0f, 260.0f};
+                ui::text_fit(overlay, type.medium, tr("Delete {title}?", {{"title", game->title}}),
+                             left, box.y + 44.0f, 22.0f, box.w - 40.0f, ui::color::text);
                 ui::paragraph(
                     overlay, type.regular,
-                    mode_ == 1   ? tr("Close the game on your PS5 before unmounting its source.")
-                    : mode_ == 4 ? tr("This uninstalls the game from the console and removes its source files from the drive. This cannot be undone.")
-                    : mode_ == 3 ? tr("Move the source to another location. The original is removed "
-                                   "only after the move succeeds.")
-                                 : tr("Create a second copy on the selected drive. The original stays "
-                                   "in place."),
+                    tr("This uninstalls the game from the console and deletes it. This cannot be undone."),
                     left, box.y + 80.0f, 18.0f, box.w - 40.0f, 28.0f, ui::color::text2, 2);
-                if ((mode_ == 2 || mode_ == 3))
-                {
-                    ui::text_fit(overlay, type.regular, tr("From {path}", {{"path", game->path}}), left,
-                                 box.y + 140.0f,
-                                 16.0f, box.w - 40.0f, ui::color::text3);
-                    for (const Control &c : buttons)
-                    {
-                        if (c.kind != Kind::destination)
-                            continue;
-                        ui::field_label(overlay, type, c.rect, tr("Destination drive"));
-                        std::string value = tr("Choose a destination");
-                        for (const LibraryDrive *d : destinations())
-                        {
-                            if (d->id == destination_id_)
-                                value = i18n::place(d->label) + " \xC2\xB7 " +
-                                        tr("{size} free", {{"size", format_bytes(d->free)}});
-                        }
-                        const bool fresh = state.have_library_storage &&
-                                           state.library_storage.updated_at > 0.0 &&
-                                           !state.library_storage.stale;
-                        ui::select_field(overlay, type, c.rect, value,
-                                         panel_focus(Kind::destination, 0), picker_.open, fresh);
-                        float ny = c.rect.y + c.rect.h + 30.0f;
-                        for (const LibraryDrive *d : destinations())
-                        {
-                            if (d->id == destination_id_)
-                            {
-                                ui::text_fit(overlay, type.regular,
-                                             tr("To {path}",
-                                                {{"path", d->path + "/" + file_name(game->path)}}),
-                                             left,
-                                             ny, 16.0f, box.w - 40.0f, ui::color::text3);
-                                ny += 24.0f;
-                            }
-                        }
-                        if (!fresh)
-                            ui::text_fit(overlay, type.regular,
-                                         !state.library_storage.error.empty()
-                                             ? tr(state.library_storage.error)
-                                             : tr("Checking available destinations\xE2\x80\xA6"),
-                                         left, ny, 16.0f, box.w - 40.0f, ui::Color::rgb(0xd0d0d0));
-                        else if (destinations().empty())
-                            ui::text_fit(
-                                overlay, type.regular,
-                                tr("Connect another writable drive, or configure another scan "
-                                "location in ShadowMount."),
-                                left, ny, 16.0f, box.w - 40.0f, ui::Color::rgb(0xd0d0d0));
-                    }
-                    ui::paragraph(overlay, type.regular,
-                                  tr("Orbit checks the source and free space before starting. Pause "
-                                  "active and queued downloads first. Existing destination files "
-                                  "are not overwritten."),
-                                  left, box.y + 316.0f, 15.0f, box.w - 40.0f, 23.0f,
-                                  ui::color::text3, 2);
-                }
                 for (const Control &c : buttons)
                 {
                     if (c.kind == Kind::confirm)
                     {
                         const char *text = ctx_.store.library_action().busy ? tr("Starting\xE2\x80\xA6")
-                                           : mode_ == 1                     ? tr("Confirm unmount")
-                                           : mode_ == 4                     ? tr("Confirm deletion")
-                                           : mode_ == 2                     ? tr("Start copy")
-                                                                            : tr("Confirm move");
+                                                                            : tr("Confirm deletion");
                         ui::button(overlay, type, c.rect, text, ui::ButtonKind::primary,
-                                   panel_focus(Kind::confirm, 0),
-                                   !library.working() && (mode_ == 1 || mode_ == 4 || !destination_id_.empty()),
-                                   18.0f);
+                                   panel_focus(Kind::confirm, 0), !library.working(), 18.0f);
                     }
                     else if (c.kind == Kind::back)
                     {
@@ -1581,22 +1156,18 @@ std::vector<hui::ui::Hint> LibraryScreen::hints() const
         return crossbar_hints();
     if (look::is(look::Interface::panorama))
         return panorama_hints();
-    const LibrarySnapshot &library = ctx_.store.state().library;
     if (keyboard_open_)
         return {{hui::ui::Button::square, tr("Delete")},
                 {hui::ui::Button::triangle, tr("Space")},
                 {hui::ui::Button::circle, tr("Close")}};
     if (picker_.open)
         return {{hui::ui::Button::cross, tr("Choose")}, {hui::ui::Button::circle, tr("Close")}};
-    if (!selected_.empty() || scan_open_)
+    if (!selected_.empty())
         return {{hui::ui::Button::cross, tr("Select")},
                 {hui::ui::Button::circle, mode_ != 0 ? tr("Back") : tr("Close")}};
     if (section_ == 1)
         return files_hints();
     std::vector<hui::ui::Hint> items = {{hui::ui::Button::cross, tr("Select")}};
-    if (library.has_storage_job && library.storage_job.active && library.storage_job.cancellable &&
-        !library.storage_job.cancel_requested)
-        items.push_back({hui::ui::Button::square, tr("Cancel operation")});
     items.push_back({hui::ui::Button::l1, tr("Tabs"), hui::ui::Button::r1});
     return items;
 }

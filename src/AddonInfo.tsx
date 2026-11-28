@@ -4,7 +4,7 @@ export const addonTypes = { expansion: /* i18n */ "Expansion", "content-pack": /
 export function AddonInfo({ item, library, contents = false }: { item: AddonIdentity; library?: LibraryGame[]; contents?: boolean }) {
   if (!item.addonId) return null;
   const r = item.requirements;
-  const matching = library?.some(g => r?.titleIds.includes(g.titleId) && (g.installed || g.onDrive));
+  const matching = library?.some(g => r?.titleIds.includes(g.titleId));
   return <section className="addon-requirements" aria-label={t("Base-game requirements")}>
     <p><strong>{item.baseGameTitle}</strong> · {t(addonTypes[item.addonType || "content-pack"])}</p>
     {item.addonType === "activation" && <p>{t("This package activates content already included in the base game. It does not contain that content.")}</p>}
