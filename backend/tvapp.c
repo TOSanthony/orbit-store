@@ -122,11 +122,23 @@ static bool installed(char *version, size_t cap) {
     return ok;
 }
 
-/* A native package install gets its own ordinary home-screen entry; it never doubles the
- * Media-tab icon the way a ShadowMountPlus homebrew copy used to, so the launcher icon always
- * stays. */
+/* The TV app replaces the Media-tab icon: when PPSA99177 is installed as a real PS5 app, the
+ * separate launcher icon would only be a second entry on the home screen. Creating
+ * /data/orbit-store/force-home-icon keeps the launcher icon anyway. */
+static bool present_at(const char *root, const char *name) {
+    Path p;
+    struct stat st;
+    snprintf(p, sizeof p, "%s%s/%s", orbit.system_root, root, name);
+    return !lstat(p, &st);
+}
 bool tvapp_replaces_launcher(void) {
-    return false;
+    Path p;
+    struct stat st;
+    at(p, ORBIT_DIR "/force-home-icon");
+    if (!lstat(p, &st))
+        return false;
+    return present_at("/user/app", "PPSA99177/eboot.bin") ||
+           present_at("/system_ex/app", "PPSA99177/eboot.bin");
 }
 
 static size_t sink_write(char *data, size_t a, size_t b, void *context) {
