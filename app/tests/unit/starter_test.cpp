@@ -398,12 +398,13 @@ TEST(StoreStart, StartsOrbitOnceWhenNothingAnswersThenClearsWhenItDoes)
     EXPECT_EQ(store.state().link, Link::online);
     EXPECT_EQ(store.state().starting, Starting::idle);
     EXPECT_TRUE(store.state().start_detail.empty());
-    // A later loss of Orbit is not answered with another payload by itself.
+    // A later, separate loss of Orbit gets its own automatic attempt too.
     console.online = false;
     store.poll_once();
     store.tick();
-    EXPECT_EQ(starter.calls, 1);
+    EXPECT_EQ(starter.calls, 2);
     EXPECT_EQ(store.state().link, Link::offline);
+    EXPECT_EQ(store.state().starting, Starting::waiting);
 }
 
 TEST(StoreStart, ReportsAMissingLoaderAndRetriesOnlyWhenAsked)
@@ -524,13 +525,14 @@ TEST(StoreRestart, StopsOrbitThenStartsTheSavedCopyAndReportsItsVersion)
     EXPECT_EQ(console.transport.count("/api/v1/session"), sessions + 1); // a new pairing code
     store.dismiss_restart();
     EXPECT_EQ(store.state().restart, Restart::idle);
-    // Having connected consumes automatic startup. Do not undo a later Stop.
+    // Having connected re-arms automatic startup, so a later, separate Stop
+    // still gets its own automatic attempt.
     console.online = false;
     store.poll_once();
-    EXPECT_EQ(starter.calls, 1);
+    EXPECT_EQ(starter.calls, 2);
     EXPECT_EQ(store.state().restart, Restart::idle);
-    store.poll_once();
-    EXPECT_EQ(starter.calls, 1);
+    store.poll_once(); // still starting: no third payload
+    EXPECT_EQ(starter.calls, 2);
 }
 
 TEST(StoreRestart, OrbitRestartingItselfComesBackWithoutTheAppSendingACopy)

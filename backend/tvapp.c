@@ -124,11 +124,15 @@ static bool installed(char *version, size_t cap) {
 
 /* The TV app replaces the Media-tab icon: when PPSA99177 is installed as a real PS5 app, the
  * separate launcher icon would only be a second entry on the home screen. Creating
- * /data/orbit-store/force-home-icon keeps the launcher icon anyway. */
-static bool present_at(const char *root, const char *name) {
+ * /data/orbit-store/force-home-icon keeps the launcher icon anyway.
+ *
+ * Checked the same way gameupdates.c/library.c confirm any other installed title: the console
+ * writes /user/appmeta/<id>/param.json right after a real install (an eboot.bin path is not a
+ * reliable or sandboxed-readable signal for a PS5 app installed through the system installer). */
+static bool has_param(const char *name) {
     Path p;
     struct stat st;
-    snprintf(p, sizeof p, "%s%s/%s", orbit.system_root, root, name);
+    snprintf(p, sizeof p, "%s/user/appmeta/%s/param.json", orbit.system_root, name);
     return !lstat(p, &st);
 }
 bool tvapp_replaces_launcher(void) {
@@ -137,8 +141,7 @@ bool tvapp_replaces_launcher(void) {
     at(p, ORBIT_DIR "/force-home-icon");
     if (!lstat(p, &st))
         return false;
-    return present_at("/user/app", "PPSA99177/eboot.bin") ||
-           present_at("/system_ex/app", "PPSA99177/eboot.bin");
+    return has_param("PPSA99177") || has_param("external/PPSA99177");
 }
 
 static size_t sink_write(char *data, size_t a, size_t b, void *context) {

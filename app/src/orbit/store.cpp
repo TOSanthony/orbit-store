@@ -700,9 +700,10 @@ void Store::continue_restart(bool unreachable)
 }
 
 // Runs on the worker after a poll found Orbit unreachable. Sends Orbit to the
-// loader once per launch when nothing listens on its port (a refused
+// loader once per stop when nothing listens on its port (a refused
 // connection, not a slow one), and whenever the player asks; then gives Orbit
-// kStartWait seconds to answer.
+// kStartWait seconds to answer. Armed again the next time Orbit is seen
+// online, so a later, separate stop still gets its own automatic attempt.
 void Store::start_if_needed(bool refused)
 {
     bool requested = false;
@@ -725,6 +726,7 @@ void Store::start_if_needed(bool refused)
     if (!requested && !automatic)
         return;
     auto_start_used_ = true;
+    if (log_) log_(std::string("start: sending the payload (") + (automatic ? "automatic" : "requested") + ")");
     post_start(Starting::starting, {});
     starter::Result result = starter_->start();
     switch (result.outcome)
@@ -732,15 +734,19 @@ void Store::start_if_needed(bool refused)
     case starter::Outcome::sent:
         start_waiting_ = true;
         start_deadline_ = now_seconds() + kStartWait;
+        if (log_) log_("start: sent, waiting for Orbit to answer");
         post_start(Starting::waiting, std::move(result.detail));
         break;
     case starter::Outcome::no_loader:
+        if (log_) log_("start: no loader listening on the port");
         post_start(Starting::no_loader, std::move(result.detail));
         break;
     case starter::Outcome::no_payload:
+        if (log_) log_("start: no readable copy of Orbit to send");
         post_start(Starting::no_payload, std::move(result.detail));
         break;
     case starter::Outcome::failed:
+        if (log_) log_("start: transfer to the loader failed");
         post_start(Starting::failed, std::move(result.detail));
         break;
     }
@@ -835,11 +841,16 @@ void Store::poll_once()
     }
     observed_version_ = system.value.version;
     observed_instance_ = system.value.instance_id;
-    // Connecting to an existing service consumes automatic startup too. A
-    // later stop from the browser must not immediately respawn the old copy.
-    auto_start_used_ = true;
     if (worker_link_ == Link::offline)
+    {
         session_refresh_.store(true); // Orbit may have restarted: a new pairing code
+        // A fresh instance re-arms automatic startup: a later, unexpected stop
+        // (crash, console sleep, manual kill) must still get one automatic
+        // relaunch. A chosen stop from the browser keeps it consumed instead,
+        // via the "stopping" announcement above.
+        auto_start_used_ = false;
+        if (log_) log_("start: Orbit is back online, automatic start re-armed");
+    }
     worker_link_ = Link::online;
     {
         Lock lock(mutex_);

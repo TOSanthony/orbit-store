@@ -321,6 +321,9 @@ int main(int argc, char **argv) {
     diagnostics_stage("launcher", "started", 0);
     /* With the TV app installed, the Media-tab icon is a second entry: remove it, do not add it. */
     bool tv_app = tvapp_replaces_launcher();
+    /* Survives a crash in the persisted trace, so a wrong detection (the TV app installed but
+     * missed, or the reverse) is visible from startup-status.json alone, with no API needed. */
+    diagnostics_stage("launcher-detect", "ok", tv_app ? 1 : 0);
     int launcher = tv_app ? orbit_launcher_remove(orbit.state_fd) : orbit_launcher_ensure(orbit.state_fd);
     pthread_mutex_lock(&orbit.mutex);
     copy_text(orbit.launcher_status, sizeof orbit.launcher_status,
