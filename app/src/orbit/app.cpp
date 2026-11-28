@@ -477,6 +477,17 @@ void App::update(const InputFrame &input, float dt, Feedback &feedback)
             if (!saved.system.appearance.empty())
                 ctx_.appearance = appearance::find(saved.system.appearance);
         }
+        // Normally read straight from this app's own /app0/sce_sys/param.json at launch
+        // (main.cpp); a sandbox that won't let a title read back its own sce_sys folder
+        // leaves ctx_.app_version empty ("Unknown" everywhere it's shown). Orbit reads the
+        // same contentVersion unsandboxed from /user/appmeta/PPSA99177/param.json, so take
+        // it from there once the service has reported it, rather than stay unknown forever.
+        if (!app_version_synced_ && saved.have_tv_app && ctx_.app_version.empty())
+        {
+            app_version_synced_ = true;
+            if (!saved.tv_app.installed_version.empty())
+                ctx_.app_version = saved.tv_app.installed_version;
+        }
         ctx_.azerty = ctx_.keyboard_choice == "azerty" ||
                       (ctx_.keyboard_choice != "qwerty" && i18n::language() == "fr");
         // A widget or companion app asked to open a game (the Welcome Hub widget,
