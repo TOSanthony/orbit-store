@@ -101,27 +101,6 @@ static int ensure_dir(const char *path) {
     return !lstat(path, &st) && S_ISDIR(st.st_mode) ? 0 : -1;
 }
 
-/* Orbit's own record of what it last installed: the version and content ID the PS5 package
- * installer accepted. Orbit doesn't otherwise track what the system does with the title
- * afterward, so a copy installed by other means simply reads as "none" here. */
-static bool installed(char *version, size_t cap) {
-    if (version)
-        *version = 0;
-    Path p;
-    unsigned char *data;
-    size_t n;
-    at(p, RECORD);
-    if (read_regular_file(p, 4096, &data, &n))
-        return false;
-    cJSON *record = cJSON_Parse((char *)data);
-    free(data);
-    bool ok = cJSON_IsObject(record) && *json_text(record, "version");
-    if (ok && version)
-        copy_text(version, cap, json_text(record, "version"));
-    cJSON_Delete(record);
-    return ok;
-}
-
 /* The TV app replaces the Media-tab icon: when PPSA99177 is installed as a real PS5 app, the
  * separate launcher icon would only be a second entry on the home screen. Creating
  * /data/orbit-store/force-home-icon keeps the launcher icon anyway.
@@ -135,6 +114,54 @@ static bool has_param(const char *name) {
     snprintf(p, sizeof p, "%s/user/appmeta/%s/param.json", orbit.system_root, name);
     return !lstat(p, &st);
 }
+
+/* The version the system itself has for an installed title, from the same param.json
+ * has_param() already checks for: filled in right after any install, including one Orbit
+ * didn't do itself (a manually copied pkg, say). Falls back to "none" quietly; param.json
+ * missing or unreadable just means the title truly isn't there. */
+static bool param_version(const char *name, char *version, size_t cap) {
+    Path p;
+    unsigned char *data;
+    size_t n;
+    snprintf(p, sizeof p, "%s/user/appmeta/%s/param.json", orbit.system_root, name);
+    if (read_regular_file(p, 256 * 1024, &data, &n))
+        return false;
+    cJSON *json = cJSON_ParseWithLength((const char *)data, n);
+    free(data);
+    const char *text = json ? json_text(json, "contentVersion") : "";
+    bool ok = *text != 0;
+    if (ok)
+        copy_text(version, cap, text);
+    cJSON_Delete(json);
+    return ok;
+}
+
+/* Orbit's own record of what it last installed: the version and content ID the PS5 package
+ * installer accepted. When a copy was installed another way (a manually copied pkg) that
+ * record is never written, so the system's own param.json is read instead -- same file
+ * tvapp_replaces_launcher() already checks for, just read for its version this time. */
+static bool installed(char *version, size_t cap) {
+    if (version)
+        *version = 0;
+    Path p;
+    unsigned char *data;
+    size_t n;
+    at(p, RECORD);
+    if (!read_regular_file(p, 4096, &data, &n)) {
+        cJSON *record = cJSON_Parse((char *)data);
+        free(data);
+        bool ok = cJSON_IsObject(record) && *json_text(record, "version");
+        if (ok && version)
+            copy_text(version, cap, json_text(record, "version"));
+        cJSON_Delete(record);
+        if (ok)
+            return true;
+    }
+    return version ? param_version("PPSA99177", version, cap) ||
+                      param_version("external/PPSA99177", version, cap)
+                   : has_param("PPSA99177") || has_param("external/PPSA99177");
+}
+
 bool tvapp_replaces_launcher(void) {
     Path p;
     struct stat st;
