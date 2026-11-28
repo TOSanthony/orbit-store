@@ -1,8 +1,8 @@
 {
   "name": "Orbit Store for TV",
-  "filename": "PPSA99177.ffpkg",
-  "version": "1.11.315",
-  "url": "https://github.com/TOSanthony/orbit-store/releases/download/v1.7.315/PPSA99177.ffpkg",
-  "checksum": "367b5a9f02bb5504ce6c0a4f62ac5f9ae8cf9576de401a2764dcd16403cf3a44",
-  "size": 137625600
+  "filename": "PPSA99177.pkg",
+  "version": "1.11.318",
+  "url": "https://github.com/TOSanthony/orbit-store/releases/download/v1.7.318/PPSA99177.pkg",
+  "checksum": "25e1945c0c3b3d1367d52048325e346695443691752178acaa5ed4bf1f1d4683",
+  "size": 42817152
 }
