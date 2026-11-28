@@ -82,6 +82,34 @@ std::string today()
     return text;
 }
 
+// Every store.set_log()/art.set_log() line, appended as plain text (read it over
+// FTP at /data/orbit-store/tvapp.log: the console's own klog is not kept anywhere
+// a person can fetch it). Capped; the old file becomes tvapp.prev.log. Same
+// convention as orbit_store.elf's own orbit.log/art.log (backend/diagnostics.c,
+// backend/art.c): plain appended lines, size-capped, one rotation kept.
+void write_tv_log(const std::string &line)
+{
+    static constexpr const char *kPath = "/data/orbit-store/tvapp.log";
+    static constexpr const char *kPrevPath = "/data/orbit-store/tvapp.prev.log";
+    const long long now = static_cast<long long>(std::time(nullptr));
+    const long long seconds_today = now % 86400;
+    char text[420];
+    const int length = std::snprintf(text, sizeof(text), "%sT%02lld:%02lld:%02lldZ %s\n",
+                                      today().c_str(), seconds_today / 3600,
+                                      (seconds_today / 60) % 60, seconds_today % 60,
+                                      line.c_str());
+    if (length <= 0)
+        return;
+    if (std::FILE *f = std::fopen(kPath, "a"))
+    {
+        std::fwrite(text, 1, static_cast<std::size_t>(length) < sizeof(text) ? static_cast<std::size_t>(length) : sizeof(text) - 1, f);
+        const long size = std::ftell(f);
+        std::fclose(f);
+        if (size > 128 * 1024)
+            std::rename(kPath, kPrevPath);
+    }
+}
+
 } // namespace
 
 int main()
@@ -189,8 +217,8 @@ int main()
     orbit::Store store(transport, &starter);
     if (provider_dialog.initialize()) store.set_provider_window(&provider_dialog);
     orbit::ArtCache art(art_transport, textures);
-    art.set_log([](const std::string &line) { sys::log("[ORBIT] %s", line.c_str()); });
-    store.set_log([](const std::string &line) { sys::log("[ORBIT] %s", line.c_str()); });
+    art.set_log([](const std::string &line) { sys::log("[ORBIT] %s", line.c_str()); write_tv_log(line); });
+    store.set_log([](const std::string &line) { sys::log("[ORBIT] %s", line.c_str()); write_tv_log(line); });
     store.start();
     art.start();
 

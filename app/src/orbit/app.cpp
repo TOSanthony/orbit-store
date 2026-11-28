@@ -1443,9 +1443,20 @@ void App::draw(Frame &frame) const
     const char *banner = nullptr;
     const bool restarting =
         state.restart == Restart::stopping || state.restart == Restart::starting;
+    // A restart that gave up (no loader to send the ELF to, or it never answered)
+    // must not keep reporting "Reconnecting…" forever: that reads as still in
+    // progress when it has stopped trying. Settings has the full notice and a
+    // retry button (settings.cpp/settings_looks.cpp); this banner only points there.
+    const bool restart_stuck =
+        state.restart == Restart::manual || state.restart == Restart::failed;
     if (restarting && !settings_open_)
         banner = tr("Restarting the download service\xE2\x80\xA6");
-    else if (state.link == Link::offline && !restarting)
+    else if (restart_stuck && !settings_open_)
+        banner = state.restart == Restart::manual
+                     ? tr("Orbit didn\xE2\x80\x99t restart. Open Settings to start it from your "
+                          "payload manager.")
+                     : tr("Orbit didn\xE2\x80\x99t restart. Open Settings and try again.");
+    else if (state.link == Link::offline && !restarting && !restart_stuck)
         banner = tr("Connection lost. Reconnecting to Orbit\xE2\x80\xA6");
     else if (!state.system.state_healthy)
         banner = tr("Orbit cannot save its queue. Check free space on the console\xE2\x80\x99s "
@@ -1457,7 +1468,7 @@ void App::draw(Frame &frame) const
         float top = 0.0f;
         if (banner != nullptr)
         {
-            const bool lost = state.link == Link::offline && !restarting;
+            const bool lost = state.link == Link::offline && !restarting && !restart_stuck;
             const float h = pano::draw_notice(ctx_, overlay, top, restarting ? icons::Icon::info : lost ? icons::Icon::wifi : icons::Icon::warn,
                                               restarting ? look::accent_color() : pano::kAmber, banner);
             if (lost)
