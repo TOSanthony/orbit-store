@@ -153,8 +153,15 @@ void diagnostics_stage(const char *phase, const char *status, int result) {
     e->status = ALLOWED(status, "started", "ok", "error", "skipped", "requested");
     e->result = result;
     trace_write(e);
-    stage_log_file(e->phase, e->status, e->result, e->at);
+    /* Copied out before unlocking: both point at string-literal constants from
+     * ALLOWED(), so they stay valid, and the append-only log file is its own
+     * concern (own mutex) -- it must not add its own disk I/O to the time every
+     * other thread spends waiting on orbit.mutex for every single stage change. */
+    const char *logged_phase = e->phase, *logged_status = e->status;
+    int logged_result = e->result;
+    time_t logged_at = e->at;
     pthread_mutex_unlock(&orbit.mutex);
+    stage_log_file(logged_phase, logged_status, logged_result, logged_at);
 }
 static cJSON *event_json(const Event *e) {
     cJSON *o = cJSON_CreateObject();

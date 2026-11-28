@@ -223,6 +223,22 @@ static Release *parse_entries(cJSON *entries, size_t *count) {
     cJSON *entry;
     size_t i = 0;
     cJSON_ArrayForEach(entry, entries) {
+        /* Pkg-only: the existing approved v3-v8 feed (AGENTS.md: keep using it
+         * as-is, no new generation) still carries older archive/exFAT entries
+         * that predate the pkg-only migration. release_parse() rejects those
+         * (format isn't FPKG/PKG, or a compression/archiveContents/
+         * archivePassword field is present), which is correct, but failing
+         * the whole catalogue over one now-unsupported entry took the console
+         * down at startup -- every entry after it, pkg or not, went with it.
+         * Drop just this entry and keep going, the same way state.c now
+         * drops a single incompatible saved job instead of refusing to load
+         * any of the saved state. */
+        const char *format = json_text(entry, "format");
+        if (cJSON_GetObjectItemCaseSensitive(entry, "compression") ||
+            cJSON_GetObjectItemCaseSensitive(entry, "archiveContents") ||
+            cJSON_GetObjectItemCaseSensitive(entry, "archivePassword") ||
+            (strcmp(format, "FPKG") && strcmp(format, "PKG")))
+            continue;
         char cover[2048], hero[2048];
         if (release_parse(entry, &releases[i], false) ||
             !text_field(entry, "cover", cover, sizeof cover, true) || strncmp(cover, "https://", 8) ||
@@ -269,14 +285,18 @@ static Release *parse_entries(cJSON *entries, size_t *count) {
                 goto invalid;
         i++;
     }
-    Release *test = &releases[n];
+    /* i, not n: skipped (pkg-incompatible) entries above mean fewer valid
+     * releases than the array was sized for. Writing the sentinel at the
+     * original n would leave zeroed, bogus "releases" in the gap and claim
+     * them as real via *count. */
+    Release *test = &releases[i];
     copy_text(test->id, sizeof test->id, "orbit-network-check");
     copy_text(test->title, sizeof test->title, "Orbit connection test");
     copy_text(test->filename, sizeof test->filename, "Orbit-connection-test.txt");
     copy_text(test->url, sizeof test->url, "https://raw.githubusercontent.com/DaveGamble/cJSON/v1.7.19/LICENSE");
     copy_text(test->sha256, sizeof test->sha256, "a36dda207c36db5818729c54e7ad4e8b0c6fba847491ba64f372c1a2037b6d5c");
     test->size = 1084;
-    *count = n + 1;
+    *count = i + 1;
     return releases;
 invalid:
     free(releases);
