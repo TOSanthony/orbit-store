@@ -396,7 +396,11 @@ static int list_in_homebrew_launcher(const unsigned char *elf, size_t n) {
     return ensure_copy(p, launcher_icon, sizeof launcher_icon, 0644) < 0 ? -1 : 0;
 }
 /* Keeps every copy Orbit placed for a payload manager identical to the saved runtime. */
-static int refresh_copies(const unsigned char *elf, size_t n, const char *version) {
+/* *refreshed counts the external copies actually updated (Payload Manager, Homebrew
+ * Launcher, each autoloader's autoload.txt entry found): the way to tell "nothing is
+ * set up to mirror the saved copy" from "mirroring failed" in the log. */
+static int refresh_copies(const unsigned char *elf, size_t n, const char *version, size_t *refreshed) {
+    *refreshed = 0;
     Integrations settings;
     if (integrations_read(&settings)) {
         puts("Orbit: manager preferences could not be read; external copies are unchanged.");
@@ -405,14 +409,20 @@ static int refresh_copies(const unsigned char *elf, size_t n, const char *versio
     int failed = 0;
     Path p;
     at(p, PLDMGR_DIR);
-    if (settings.payload_manager && is_dir(p) && list_in_payload_manager(elf, n, version)) {
-        failed = 1;
-        printf("Orbit auto-start: could not list Orbit in Payload Manager.\n");
+    if (settings.payload_manager && is_dir(p)) {
+        if (list_in_payload_manager(elf, n, version)) {
+            failed = 1;
+            printf("Orbit auto-start: could not list Orbit in Payload Manager.\n");
+        } else
+            ++*refreshed;
     }
     at(p, HOMEBREW_DIR);
-    if (settings.homebrew_launcher && is_dir(p) && list_in_homebrew_launcher(elf, n)) {
-        failed = 1;
-        printf("Orbit auto-start: could not list Orbit in Homebrew Launcher.\n");
+    if (settings.homebrew_launcher && is_dir(p)) {
+        if (list_in_homebrew_launcher(elf, n)) {
+            failed = 1;
+            printf("Orbit auto-start: could not list Orbit in Homebrew Launcher.\n");
+        } else
+            ++*refreshed;
     }
     Path lists[MAX_LISTS];
     size_t count = autoload_lists(lists, MAX_LISTS);
@@ -425,7 +435,8 @@ static int refresh_copies(const unsigned char *elf, size_t n, const char *versio
         if (ensure_copy(p, elf, n, 0755) < 0) {
             failed = 1;
             printf("Orbit auto-start: could not update %s\n", shown(p));
-        }
+        } else
+            ++*refreshed;
     }
     return failed ? -1 : 0;
 }
@@ -467,15 +478,22 @@ int autoboot_install(const unsigned char *image, size_t length, const char *vers
     unsigned char *elf;
     size_t n;
     char saved_version[64];
+    size_t refreshed = 0;
     autoboot_saved_version(saved_version, sizeof saved_version);
     if (!saved_image(&elf, &n)) {
-        if (refresh_copies(elf, n, saved_version))
+        if (refresh_copies(elf, n, saved_version, &refreshed))
             updated = -1;
         free(elf);
     } else {
         updated = -1;
     }
     close(lock);
+    /* result: the saved copy's own outcome in the low bit (1 = failed), the count of
+     * external copies actually refreshed above that. 0 external copies with no toggle
+     * on and no autoloader autoload.txt found is expected, not a failure by itself: it
+     * just means nothing besides /data/orbit-store/orbit_store.elf was touched. */
+    diagnostics_stage("self-update", updated < 0 ? "error" : "ok",
+                       (int)(refreshed * 2) + (updated < 0 ? 1 : 0));
     return updated;
 }
 

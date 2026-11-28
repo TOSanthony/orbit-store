@@ -71,6 +71,33 @@ static void trace_write(const Event *e) {
     else (void)unlinkat(trace_fd, temp, 0);
     /* Logging is best effort: never make the download state unhealthy. */
 }
+/* Every stage transition, appended as plain text (read it over FTP at
+ * /data/orbit-store/orbit.log): the payload's standard output is not kept
+ * anywhere a person can fetch it. Capped; the old file becomes orbit.prev.log.
+ * Same convention as art.log/art.prev.log in art.c. Phase/status/result only:
+ * no queue data, tokens, URLs, titles or raw error text, same as the trace. */
+static void stage_log_file(const char *phase, const char *status, int result, time_t at) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    char path[300], old[300], line[160];
+    struct tm tm;
+    gmtime_r(&at, &tm);
+    int length = snprintf(line, sizeof line, "%04d-%02d-%02dT%02d:%02d:%02dZ %s %s %d\n",
+        tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+        phase, status, result);
+    if (length <= 0 || (size_t)length >= sizeof line) return;
+    snprintf(path, sizeof path, "%s/orbit.log", orbit.state_dir);
+    snprintf(old, sizeof old, "%s/orbit.prev.log", orbit.state_dir);
+    pthread_mutex_lock(&lock);
+    FILE *f = fopen(path, "a");
+    if (f) {
+        fputs(line, f);
+        long size = ftell(f);
+        fclose(f);
+        if (size > 256 * 1024)
+            rename(path, old);
+    }
+    pthread_mutex_unlock(&lock);
+}
 static const char *allowed(const char *value, const char *const *options, size_t count) {
     for (size_t i = 0; i < count; i++)
         if (!strcmp(value, options[i])) return options[i];
@@ -112,7 +139,7 @@ static Event job_event(const Job *j) {
 void diagnostics_event_locked(const char *phase, const Job *j, long http_status, int curl_code) {
     Event e = job_event(j);
     if (!started) started = e.at;
-    e.phase = ALLOWED(phase, "startup", "catalogue-cache", "https", "saved-state", "process-identity", "pairing", "firmware", "listener", "listener-recovery", "download-worker", "launcher", "launcher-detect", "integrations", "catalogue", "updates", "library", "browser", "tv-app", "artwork", "notification", "ready", "shutdown", "browser-modules", "browser-user-service", "browser-launch", "browser-user-cleanup", "browser-native-identity", "browser-native-identity-cleanup", "browser-native-return", "queued", "pause", "resume", "retry", "cancel", "transfer-start", "transfer-end", "extract-start");
+    e.phase = ALLOWED(phase, "startup", "catalogue-cache", "https", "saved-state", "process-identity", "pairing", "firmware", "listener", "listener-recovery", "download-worker", "launcher", "launcher-detect", "self-update", "integrations", "catalogue", "updates", "library", "browser", "tv-app", "artwork", "notification", "ready", "shutdown", "browser-modules", "browser-user-service", "browser-launch", "browser-user-cleanup", "browser-native-identity", "browser-native-identity-cleanup", "browser-native-return", "queued", "pause", "resume", "retry", "cancel", "transfer-start", "transfer-end", "extract-start");
     e.http_status = http_status >= 100 && http_status <= 599 ? http_status : 0;
     e.curl_code = curl_code >= 0 && curl_code <= 999 ? curl_code : 0;
     events[event_next] = e;
@@ -126,6 +153,7 @@ void diagnostics_stage(const char *phase, const char *status, int result) {
     e->status = ALLOWED(status, "started", "ok", "error", "skipped", "requested");
     e->result = result;
     trace_write(e);
+    stage_log_file(e->phase, e->status, e->result, e->at);
     pthread_mutex_unlock(&orbit.mutex);
 }
 static cJSON *event_json(const Event *e) {
