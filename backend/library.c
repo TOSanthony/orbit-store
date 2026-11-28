@@ -1072,6 +1072,19 @@ static void *run(void *unused) {
                 error = "This ShadowMount API version is not supported. Library needs the v1 games API with installed-game status.";
             }
         }
+        /* No ShadowMount at all (not installed, not running, wrong version, unreachable):
+         * still show what Orbit can find on its own -- the same installed-PKG scan
+         * add_installed_packages() already does to fill gaps in ShadowMount's own
+         * list, run here as the only source. Storage management (space, jobs, moving
+         * games) has no native equivalent and stays unavailable; only the games list
+         * is affected. */
+        if (!next) {
+            next = cJSON_CreateArray();
+            add_installed_packages(next, NULL);
+            next_status = "ready";
+            error = "ShadowMount isn't running: showing PKG installs Orbit found on its own. "
+                    "Storage space and job tracking need ShadowMount.";
+        }
         cJSON_Delete(v);
         pthread_mutex_lock(&lock);
         checked = time(NULL);
