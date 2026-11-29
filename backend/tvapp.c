@@ -425,7 +425,7 @@ static int install(char *error, size_t cap) {
     char cid[49] = {0};
     if (!rc) {
         set_phase("installing");
-        rc = package_platform_submit(part, DISPLAY_NAME, "", cid, error, cap);
+        rc = package_platform_submit(part, DISPLAY_NAME, "", "", cid, error, cap);
     }
     bool keep_part = false; /* The PS5 may still be reading from it while an install is in flight. */
     if (!rc) {

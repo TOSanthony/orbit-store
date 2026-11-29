@@ -207,6 +207,7 @@ void packages_completed(const Job *pin, const char *origin, const char *output, 
     text(r, "storageId", pin->storage_id); text(r, "output", output);
     char display[512]; release_download_title(&pin->release, display, sizeof display);
     text(r, "title", display[0] ? display : output);
+    text(r, "gameId", pin->release.game_id); /* for the install notification's icon, best-effort */
     if (pin->release.addon_id[0]) {
         text(r, "addonId", pin->release.addon_id); text(r, "baseGameId", pin->release.base_game_id);
         text(r, "addonType", pin->release.addon_type);
@@ -541,6 +542,18 @@ static size_t stream_headers(char *data, size_t size, size_t count, void *opaque
     }
     return n;
 }
+/* A short-lived local copy of the game's cover for the PS5 install notification
+ * (art_save_install_icon(), art.c): the title it is given directly shows up
+ * there, but an icon only shows if it can be read from local storage, named by
+ * this package's own id so two installs from the same receipt never collide.
+ * Left empty on any failure -- the caller still installs, just without an icon. */
+static void install_icon(const cJSON *r, const char *pid, char *icon_path, size_t cap) {
+    icon_path[0] = 0;
+    char name[40];
+    snprintf(name, sizeof name, "install-icon-%s.png", pid);
+    if (art_save_install_icon(json_text(r, "gameId"), name))
+        snprintf(icon_path, cap, "%s/%s", orbit.state_dir, name);
+}
 static void submit_stream(cJSON *r, cJSON *p) {
     const char *rid = json_text(r, "id"), *pid = json_text(p, "id");
     char error[256] = "", cid[49] = ""; StreamHeader h = {0}; long status = 0;
@@ -569,7 +582,8 @@ static void submit_stream(cJSON *r, cJSON *p) {
     int saved = live ? persist() : -1; pthread_mutex_unlock(&lock);
     if (saved) { package_result(rid, pid, "error", "Could not save installation progress. No installation was started.", NULL, NULL); return; }
     /* The installer discovers the content ID from the package itself. */
-    int rc = package_platform_submit(json_text(r, "streamUrl"), json_text(r, "title"), "", cid, error, sizeof error);
+    char icon_path[600]; install_icon(r, pid, icon_path, sizeof icon_path);
+    int rc = package_platform_submit(json_text(r, "streamUrl"), json_text(r, "title"), "", icon_path, cid, error, sizeof error);
     package_result(rid, pid, rc ? "error" : *cid ? "installing" : "unconfirmed",
         rc ? error : *cid ? "Installing from your computer. Keep Orbit Zero open." : "The PS5 accepted this package but did not provide progress. Check the PS5 Downloads screen.", *cid ? cid : NULL, NULL);
 }
@@ -597,7 +611,8 @@ static void submit(cJSON *r, cJSON *p) {
         close(fd); package_result(rid, pid, "error", "Could not save installation progress. No installation was started.", NULL, NULL);
         notify_install(json_text(r, "title"), false, 0); return;
     }
-    int rc = package_platform_submit(path, json_text(r, "title"), json_text(p, "contentId"), cid, error, sizeof error);
+    char icon_path[600]; install_icon(r, pid, icon_path, sizeof icon_path);
+    int rc = package_platform_submit(path, json_text(r, "title"), json_text(p, "contentId"), icon_path, cid, error, sizeof error);
     close(fd);
     package_result(rid, pid, rc ? "error" : *cid ? "installing" : "unconfirmed",
         rc ? error : *cid ? "Installing on PS5…" : "The PS5 accepted this package but did not provide progress. Check the home screen; the downloaded file was kept.", *cid ? cid : NULL, NULL);
@@ -636,8 +651,12 @@ static void poll(cJSON *r, cJSON *p) {
     }
     if (!rc) { pthread_mutex_lock(&lock); cJSON *live = find_package(find(json_text(r, "id")), json_text(p, "id")); if (live) number(live, "pollErrors", 0); pthread_mutex_unlock(&lock); }
     package_result(json_text(r, "id"), json_text(p, "id"), state, message, NULL, rc ? NULL : &progress);
-    if (!strcmp(state, "installed") || !strcmp(state, "error"))
+    if (!strcmp(state, "installed") || !strcmp(state, "error")) {
+        char name[40];
+        snprintf(name, sizeof name, "install-icon-%s.png", json_text(p, "id"));
+        unlinkat(orbit.state_fd, name, 0);
         notify_install(json_text(r, "title"), !strcmp(state, "installed"), cleanup);
+    }
 }
 /* Files' installs: once checked, a receipt's packages queue at once. */
 static void install_checked(cJSON *r) {
@@ -695,8 +714,21 @@ static void *run(void *unused) {
     }
     package_platform_close(); return NULL;
 }
+/* A restart can leave an install-icon file behind (crash, or an install the
+ * system kept going past Orbit's own "installing"/"queued" bookkeeping, which
+ * load() already reverts to "unconfirmed"): nothing afterwards still needs it. */
+static void clear_stray_icons(void) {
+    DIR *dir = fdopendir(dup(orbit.state_fd));
+    if (!dir) return;
+    struct dirent *entry;
+    while ((entry = readdir(dir)))
+        if (!strncmp(entry->d_name, "install-icon-", 13))
+            unlinkat(orbit.state_fd, entry->d_name, 0);
+    closedir(dir);
+}
 void packages_init(void) {
     pthread_mutex_lock(&lock); load(); pthread_mutex_unlock(&lock);
+    clear_stray_icons();
 }
 int packages_start(void) {
     pthread_mutex_lock(&lock);

@@ -10,11 +10,13 @@
 #include "orbit.h"
 #include "provider_network.h"
 #include <curl/curl.h>
+#include <fcntl.h>
 #include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #define ART_ENTRIES 256
 #define ART_WORKERS 8 /* Fetches wait on the server, not on CPU or bandwidth: more run at once. */
@@ -485,6 +487,37 @@ static int art_local(const char *title_id, bool hero, unsigned char **data, size
     if (why_cap)
         copy_text(why, why_cap, "neither the console nor the catalogue has an image for this game");
     return 404;
+}
+
+/* A best-effort, synchronous copy of a game's cover to a file under Orbit's own
+ * state directory, for the one case that needs actual bytes on disk: the PS5's
+ * own install notification, unlike the title it is given directly, can only
+ * show an icon it reads from local storage itself. Bypasses the worker/cache
+ * in art_get() (pending-result semantics do not fit a one-shot need here) and
+ * never blocks long: on any failure the file is left absent and the caller
+ * proceeds without an icon rather than delaying or failing the install. */
+bool art_save_install_icon(const char *game_id, const char *filename) {
+    if (!art_identifier(game_id) || !strncmp(game_id, "local-", 6))
+        return false;
+    char urls[2][2048];
+    size_t count = urls_for(game_id, false, urls);
+    bool ok = false;
+    for (size_t i = 0; i < count && !ok; i++) {
+        Buffer buf = {0};
+        const char *mime;
+        char why[128];
+        if (fetch(urls[i], &buf, &mime, why, sizeof why) && buf.size) {
+            int fd = openat(orbit.state_fd, filename, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+            if (fd >= 0) {
+                ok = write(fd, buf.data, buf.size) == (ssize_t)buf.size;
+                close(fd);
+                if (!ok)
+                    unlinkat(orbit.state_fd, filename, 0);
+            }
+        }
+        free(buf.data);
+    }
+    return ok;
 }
 
 int art_get(const char *game_id, const char *kind, unsigned char **data, size_t *size, char *mime,

@@ -27,7 +27,7 @@ typedef struct {
 } PackageProgress;
 bool package_platform_available(void);
 int package_platform_submit(const char *path, const char *name, const char *content_id,
-                            char result_id[49], char *error, size_t cap);
+                            const char *icon_path, char result_id[49], char *error, size_t cap);
 int package_platform_poll(const char *content_id, PackageProgress *result);
 void package_platform_close(void);
 #endif

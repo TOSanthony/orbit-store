@@ -352,6 +352,7 @@ int art_start(void);
 void art_stop(void);
 int art_get(const char *game_id, const char *kind, unsigned char **data, size_t *size, char *mime,
             size_t mime_cap, char *why, size_t why_cap);
+bool art_save_install_icon(const char *game_id, const char *filename);
 /* Bounded, session-only diagnostics. Call event while holding orbit.mutex. */
 void diagnostics_event_locked(const char *phase, const Job *job, long http_status, int curl_code);
 void diagnostics_begin(void);

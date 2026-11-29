@@ -48,18 +48,21 @@ static int prepare(void) {
 }
 bool package_platform_available(void) { return true; }
 int package_platform_submit(const char *path, const char *name, const char *content_id,
-                            char result_id[49], char *error, size_t cap) {
+                            const char *icon_path, char result_id[49], char *error, size_t cap) {
     int code = prepare();
     if (code) {
         snprintf(error, cap, "The PS5 package installer is unavailable (0x%08x). Check your jailbreak and try again.", (unsigned)code);
         return code;
     }
-    char uri[1600];
+    char uri[1600], icon_uri[1600] = "";
     /* AppInstUtil's service sees /data through the system's /user mount. */
     if (snprintf(uri, sizeof uri, "%s%s", !strncmp(path, "/data/", 6) ? "/user" : "", path) >= (int)sizeof uri) return -1;
+    if (icon_path && *icon_path &&
+        snprintf(icon_uri, sizeof icon_uri, "%s%s", !strncmp(icon_path, "/data/", 6) ? "/user" : "", icon_path) >= (int)sizeof icon_uri)
+        icon_uri[0] = 0;
     PackageMetadata meta = {0}; PackageInfo info = {0}; PlayGo playgo = {0};
     meta.uri = uri; meta.extra_uri = ""; meta.scenario = "";
-    meta.content_id = content_id; meta.name = name; meta.icon = "";
+    meta.content_id = content_id; meta.name = name; meta.icon = icon_uri;
     code = install_package(&meta, &info, &playgo);
     if (code) {
         snprintf(error, cap, "The PS5 could not install this package (0x%08x). Check free space, package compatibility and your jailbreak. The downloaded file was kept.", (unsigned)code);
@@ -95,8 +98,8 @@ bool package_platform_available(void) {
 #endif
 }
 int package_platform_submit(const char *path, const char *name, const char *content_id,
-                            char result_id[49], char *error, size_t cap) {
-    (void)path; (void)name;
+                            const char *icon_path, char result_id[49], char *error, size_t cap) {
+    (void)path; (void)name; (void)icon_path;
 #ifdef ORBIT_TEST
     const char *mode = getenv("ORBIT_TEST_PACKAGE_INSTALL");
     if (mode && strcmp(mode, "reject")) {
