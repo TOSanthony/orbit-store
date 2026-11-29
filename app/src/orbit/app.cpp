@@ -482,11 +482,16 @@ void App::update(const InputFrame &input, float dt, Feedback &feedback)
         // leaves ctx_.app_version empty ("Unknown" everywhere it's shown). Orbit reads the
         // same contentVersion unsandboxed from /user/appmeta/PPSA99177/param.json, so take
         // it from there once the service has reported it, rather than stay unknown forever.
+        // Keep trying on every tick the service answers until a version actually comes back
+        // (a fresh restart of either side can race the very first report, giving one empty
+        // read that otherwise would have been final).
         if (!app_version_synced_ && saved.have_tv_app && ctx_.app_version.empty())
         {
-            app_version_synced_ = true;
             if (!saved.tv_app.installed_version.empty())
+            {
+                app_version_synced_ = true;
                 ctx_.app_version = saved.tv_app.installed_version;
+            }
         }
         ctx_.azerty = ctx_.keyboard_choice == "azerty" ||
                       (ctx_.keyboard_choice != "qwerty" && i18n::language() == "fr");
