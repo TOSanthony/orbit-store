@@ -47,8 +47,11 @@ static bool text_field(const cJSON *g, const char *key, size_t max) {
 }
 static bool title_id(const char *id) {
     if (strlen(id) != 9) return false;
-    for (int i = 0; i < 9; i++)
-        if (i < 4 ? !(id[i] >= 'A' && id[i] <= 'Z') : !isdigit((unsigned char)id[i]))
+    /* PPSA/CUSA only: a real, user-visible title. Other 4-letter prefixes (e.g. NPXS) are Sony's
+     * own network/system content -- installed the same way, but never a home-screen icon. */
+    if (strncmp(id, "PPSA", 4) && strncmp(id, "CUSA", 4)) return false;
+    for (int i = 4; i < 9; i++)
+        if (!isdigit((unsigned char)id[i]))
             return false;
     return true;
 }
