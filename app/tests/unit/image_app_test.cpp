@@ -143,7 +143,8 @@ struct AppHarness
     App app{context};
     Feedback feedback;
 
-    explicit AppHarness(host::FixtureMode mode = host::FixtureMode::normal, bool with_addon = false, int addon_count = 1) : backend(mode)
+    explicit AppHarness(host::FixtureMode mode = host::FixtureMode::normal, bool with_addon = false, int addon_count = 1,
+                        std::string app_version = "01.000.000") : backend(mode)
     {
         transport.reply = [this, with_addon, addon_count](const http::Request &request)
         {
@@ -168,7 +169,7 @@ struct AppHarness
             return backend.send(request);
         };
         context.today = "2026-10-04";
-        context.app_version = "01.000.000";
+        context.app_version = std::move(app_version);
         store.poll_once();
         frame();
     }
@@ -1152,6 +1153,17 @@ TEST(App, SettingsChoosesTheDefaultDrive)
     h.press(Action::back);
     h.settle();
     EXPECT_EQ(h.app.current_tab(), orbit::tab::discover);
+}
+
+TEST(App, SandboxedSelfReadFallsBackToTheServicesContentVersionNotTheFeedTag)
+{
+    // A title that cannot read its own sce_sys back starts with an empty app_version, same as
+    // main.cpp leaves it in that sandbox. It must end up with the service's real PS5
+    // contentVersion ("01.002.000"-shaped, what app_release_version() accepts) -- never with
+    // Orbit's own install record, the release feed's tag (e.g. "1.1.0"), which looks nothing
+    // like that and would leave the version permanently stuck on "Unknown".
+    AppHarness h(host::FixtureMode::normal, false, 1, "");
+    EXPECT_EQ(h.context.app_version, "01.000.000");
 }
 
 TEST(App, UpdatesInstallTheTvAppAndRestartTheServiceAfterConfirming)

@@ -107,6 +107,7 @@ class Fixture final : public http::Transport
     std::string service_phase_ = "idle";
     double stopped_until_ = 0.0; // after Stop Orbit: refused until then (steady seconds)
     std::string tv_installed_ = "1.0.0";
+    std::string tv_content_version_ = "01.000.000"; // the installed title's real PS5 contentVersion
     double tv_checked_ = 0.0;
     std::string tv_phase_ = "idle";
     bool update_all_ = false;  // the last update was "Update Orbit"

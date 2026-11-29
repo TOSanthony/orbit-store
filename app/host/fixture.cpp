@@ -583,7 +583,9 @@ std::string Fixture::tv_app_json() const
     const std::string latest =
         tv_checked_ > 0.0 ? (mode_ == FixtureMode::updates ? "1.1.0" : "1.0.0") : "";
     return "{\"available\":true,\"installed\":\"orbit\",\"installedVersion\":" +
-           json::quote(tv_installed_) + ",\"latestVersion\":" + json::quote(latest) +
+           json::quote(tv_installed_) +
+           ",\"contentVersion\":" + json::quote(tv_content_version_) +
+           ",\"latestVersion\":" + json::quote(latest) +
            ",\"checksum\":" + json::quote(latest.empty() ? "" : kChecksum) +
            ",\"size\":" + (latest.empty() ? std::string("0") : std::string("71303168")) +
            ",\"updateAvailable\":" +

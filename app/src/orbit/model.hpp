@@ -483,6 +483,7 @@ struct TvAppStatus
     bool available = false;
     std::string installed; // none or orbit
     std::string installed_version;
+    std::string content_version; // real PS5 contentVersion of the title, for display (installed_version is the feed tag)
     std::string latest_version;
     std::string checksum;
     double size = 0.0;

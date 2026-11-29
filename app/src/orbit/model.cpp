@@ -788,6 +788,7 @@ TvAppStatus parse_tv_app(const json::Value &value)
     status.available = value.flag("available");
     status.installed = value.text("installed");
     status.installed_version = value.text("installedVersion");
+    status.content_version = value.text("contentVersion");
     status.latest_version = value.text("latestVersion");
     status.checksum = value.text("checksum");
     status.size = value.number("size");

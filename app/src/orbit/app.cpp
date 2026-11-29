@@ -482,15 +482,20 @@ void App::update(const InputFrame &input, float dt, Feedback &feedback)
         // leaves ctx_.app_version empty ("Unknown" everywhere it's shown). Orbit reads the
         // same contentVersion unsandboxed from /user/appmeta/PPSA99177/param.json, so take
         // it from there once the service has reported it, rather than stay unknown forever.
+        // This must be tv_app.content_version, not installed_version: the latter is Orbit's
+        // own install record, the release feed's tag (e.g. "1.1.0"), which app_release_version()
+        // rejects outright (it only accepts the "01.002.000" shape param.json actually has) --
+        // using it here left the version permanently stuck on "Unknown" once that record
+        // existed, never mind how many times the tick below retried.
         // Keep trying on every tick the service answers until a version actually comes back
         // (a fresh restart of either side can race the very first report, giving one empty
         // read that otherwise would have been final).
         if (!app_version_synced_ && saved.have_tv_app && ctx_.app_version.empty())
         {
-            if (!saved.tv_app.installed_version.empty())
+            if (!saved.tv_app.content_version.empty())
             {
                 app_version_synced_ = true;
-                ctx_.app_version = saved.tv_app.installed_version;
+                ctx_.app_version = saved.tv_app.content_version;
             }
         }
         ctx_.azerty = ctx_.keyboard_choice == "azerty" ||

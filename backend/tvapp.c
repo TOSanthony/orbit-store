@@ -162,6 +162,17 @@ static bool installed(char *version, size_t cap) {
                    : has_param("PPSA99177") || has_param("external/PPSA99177");
 }
 
+/* The real PS5 contentVersion of whatever is currently installed as PPSA99177, read straight
+ * from the system's param.json -- unlike installed()'s own "version" (Orbit's install record,
+ * the release feed's tag such as "1.1.0", used only to tell whether an update is pending),
+ * this is in the "01.002.000" shape app_release_version() on the client expects, the same
+ * thing the app itself would self-report if its sandbox let it read its own sce_sys. */
+static bool running_version(char *version, size_t cap) {
+    if (version)
+        *version = 0;
+    return param_version("PPSA99177", version, cap) || param_version("external/PPSA99177", version, cap);
+}
+
 bool tvapp_replaces_launcher(void) {
     Path p;
     struct stat st;
@@ -536,13 +547,16 @@ int tvapp_wait(char *error, size_t cap) {
     return rc;
 }
 cJSON *tvapp_status(void) {
-    char current[40] = {0};
+    char current[40] = {0}, content[40] = {0};
     bool have = available() ? installed(current, sizeof current) : false;
+    if (available())
+        running_version(content, sizeof content);
     cJSON *o = cJSON_CreateObject();
     pthread_mutex_lock(&tv.mutex);
     cJSON_AddBoolToObject(o, "available", available() && tv.started);
     cJSON_AddStringToObject(o, "installed", have ? "orbit" : "none");
     cJSON_AddStringToObject(o, "installedVersion", current);
+    cJSON_AddStringToObject(o, "contentVersion", content);
     cJSON_AddStringToObject(o, "latestVersion", tv.version);
     cJSON_AddStringToObject(o, "checksum", tv.checksum);
     cJSON_AddNumberToObject(o, "size", (double)tv.size);
