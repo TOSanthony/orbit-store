@@ -4,11 +4,11 @@
     {
       "name": "Orbit Store",
       "filename": "orbit_store.elf",
-      "url": "https://github.com/TOSanthony/orbit-store/releases/download/v1.7.329/orbit_store.elf",
+      "url": "https://github.com/TOSanthony/orbit-store/releases/download/v1.7.330/orbit_store.elf",
       "description": "A modern PS5 download manager with a native TV app, resumable downloads and phone controls.",
-      "version": "v1.7.329",
+      "version": "v1.7.330",
       "category": "Utilities",
-      "checksum": "e823b682422f1ced58bf2dfcab43a9c3e881c121e140d7d606c842a74acb65ba",
+      "checksum": "c5965fa15413b649ce9660d408b12f12c8e6900f4ad61e6ad047316f48a2e077",
       "receiveProtocol": 1
     }
   ]
