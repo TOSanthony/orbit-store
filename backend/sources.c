@@ -1,6 +1,7 @@
 #include "orbit.h"
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 unsigned source_flag(const char *id) {
@@ -61,6 +62,21 @@ cJSON *sources_json_locked(void) {
     return o;
 }
 
+/* A NAS address without a file name gets index.json appended, so forgetting
+ * the file name still points at the index. A custom file name (anything
+ * already ending in .json) is left as typed. */
+static void nas_url_with_index(char *url, size_t cap) {
+    size_t len = strlen(url);
+    while (len > 0 && url[len - 1] == '/') url[--len] = '\0';
+    const char *slash = strrchr(url, '/');
+    const char *name = slash ? slash + 1 : url;
+    const char *dot = strrchr(name, '.');
+    if (dot && !strcasecmp(dot, ".json"))
+        return;
+    if (len > 0 && len + strlen("/index.json") < cap)
+        strcat(url, "/index.json");
+}
+
 int sources_set_locked(const cJSON *input, char *err, size_t cap) {
     const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(input, "enabled"), *x;
     if (!cJSON_IsArray(enabled) || cJSON_GetArraySize(enabled) > 5) {
@@ -93,6 +109,8 @@ int sources_set_locked(const cJSON *input, char *err, size_t cap) {
             return 400;
         }
         copy_text(nas_url, sizeof nas_url, address->valuestring);
+        if (*nas_url)
+            nas_url_with_index(nas_url, sizeof nas_url);
     }
     if ((flags & ORBIT_SOURCE_NAS) && !*nas_url) {
         copy_text(err, cap, "Enter the address of your NAS index before enabling it.");
