@@ -436,7 +436,27 @@ static int install(char *error, size_t cap) {
     char cid[49] = {0};
     if (!rc) {
         set_phase("installing");
-        rc = package_platform_submit(part, DISPLAY_NAME, "", "", cid, error, cap);
+        /* The icon for the in-progress install notification: the currently-running PPSA99177's own
+         * icon0.png (art_local, via art_get's "local-" convention), same as a game install uses its
+         * cover (packages.c's install_icon()). A new version ships the same icon, and if this read
+         * fails for any reason the install still proceeds -- just with the system's generic icon. */
+        char icon_path[600] = "";
+        unsigned char *icon_data = NULL;
+        size_t icon_size = 0;
+        char icon_mime[32], icon_why[128];
+        if (art_get("local-PPSA99177", "cover", &icon_data, &icon_size, icon_mime, sizeof icon_mime,
+                    icon_why, sizeof icon_why) == 200 && icon_data) {
+            char path[560];
+            snprintf(path, sizeof path, "%s/install-icon-tvapp.png", orbit.state_dir);
+            int fd = openat(orbit.state_fd, "install-icon-tvapp.png", O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+            if (fd >= 0) {
+                if (write(fd, icon_data, icon_size) == (ssize_t)icon_size)
+                    copy_text(icon_path, sizeof icon_path, path);
+                close(fd);
+            }
+        }
+        free(icon_data);
+        rc = package_platform_submit(part, DISPLAY_NAME, "", icon_path, cid, error, cap);
     }
     bool keep_part = false; /* The PS5 may still be reading from it while an install is in flight. */
     if (!rc) {
