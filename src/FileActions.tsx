@@ -12,17 +12,13 @@ export const fileTypeName = (entry: FileEntry) =>
   t(
     {
       folder: /* i18n */ "Folder",
-      game: /* i18n */ "Game folder",
       package: /* i18n */ "Package",
-      image: /* i18n */ "Game image",
       file: /* i18n */ "File",
     }[entry.type],
   );
 export const fileGlyph: Record<FileEntry["type"], GlyphName> = {
   folder: "folder",
-  game: "ps",
   package: "box",
-  image: "layers",
   file: "list",
 };
 // Small files in kilobytes; Orbit's own sizes start at megabytes.
@@ -74,7 +70,7 @@ export function fileActions(files: FilesModel, entry: FileEntry, consoleBrowser:
     void files.run(action, { path: files.pathOf(entry), ...fields }).catch((e) => report((e as Error).message));
   const list: FileAction[] = [];
   if (entry.folder) list.push({ key: "open", label: t("Open"), glyph: "next", primary: true, run: () => files.open(files.storageId, files.pathOf(entry)) });
-  if (["package", "image", "game"].includes(entry.type))
+  if (entry.type === "package")
     list.push({ key: "install", label: t("Install on PS5"), glyph: "down", primary: !entry.folder, disabled: busy || written || entry.locked === "install", run: () => go("install") });
   if (!entry.folder && !consoleBrowser)
     list.push({ key: "save", label: t("Save to this device"), glyph: "down", run: () => void files.save(entry).catch((e) => report((e as Error).message)) });

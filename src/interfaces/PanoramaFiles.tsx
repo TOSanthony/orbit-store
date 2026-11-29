@@ -1,7 +1,7 @@
 // Panorama's Files: one sideways page like Library's — the drives, or the
 // folder's entries as tiles, then the chosen entry's own group (its actions as
 // tiles and its details), then the folder's tools. Only files: the games are Library's.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { bytes, type Storage } from "../types";
 import { driveRoot } from "../LibraryActions";
 import type { FilesModel, FileSort } from "../useFiles";
