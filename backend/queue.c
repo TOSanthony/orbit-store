@@ -422,8 +422,13 @@ int job_action_locked(Job *j, const char *action, bool remove, char *err, size_t
         }
         /* "forget" is an explicit history-only confirmation. It must never
          * open a drive or delete a file, even when the original is unavailable. */
-        if (!strcmp(action, "delete") && job_delete_partial_locked(j, err, cap))
-            return 409;
+        if (!strcmp(action, "delete")) {
+            /* A drive unplugged and reconnected while Orbit kept running gets a new
+             * device number too (storage_rebind()'s own comment); not just at startup. */
+            storage_rebind(j);
+            if (job_delete_partial_locked(j, err, cap))
+                return 409;
+        }
         Job previous = *j;
         memset(j, 0, sizeof *j);
         if (state_save_locked()) {
@@ -434,6 +439,7 @@ int job_action_locked(Job *j, const char *action, bool remove, char *err, size_t
         return 200;
     }
     if (!strcmp(action, "remove")) {
+        storage_rebind(j);
         if (!removable(j)) {
             copy_text(err, cap,
                       "Only completed or cancelled history can be removed. Reconnect the original "
